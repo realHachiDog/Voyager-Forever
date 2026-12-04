@@ -1,6 +1,6 @@
 # Voyager: Forever
 
-Live, zero-chat, zero-dependency P2P timetables for **Boats, Zeppelins, Airships & the Deeprun Tram** in **World of Warcraft: Forever (`16001`)**.
+Live, zero-dependency P2P timetables for **Boats, Zeppelins, Airships & the Deeprun Tram** in **World of Warcraft: Forever (`16001`)**.
 
 ## Features
 - **Zero-Effort Local Calibration:** Simply ride or board any transport — Voyager automatically calibrates exact millisecond cycle phases using consensus clustering (`GetServerTime()`).
