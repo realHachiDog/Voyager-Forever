@@ -200,23 +200,29 @@ function Gossip:EvaluateSighting(routeId, epSec, ageSec, oHash4, sender, sourceT
     local localEpSec = localEntry and math.floor((localEntry.epochMs or 0) / 1000 + 0.5) or 0
 
     -- 1. Phase equivalence: ONLY already-VERIFIED sightings short-circuit as ALREADY_KNOWN.
-    --    Silent Drift Zeroing: >= 20m newer verified sighting refreshes local (ep, seenAt) with 0 relays,
+    --    Exception: a fresh local Tier 1 observation >= 20m newer than our old sighting falls through to Step 2
+    --    so riders still refresh stale timers across the network (still bounded by 15m/30m gossipSeen + 180s YELL cap).
+    --    Silent Drift Zeroing: >= 20m newer verified remote sighting refreshes local (ep, seenAt) with 0 relays,
     --    preserving higher effective trust tier (Tier 1/2 never downgraded to Tier 3).
     if localValid and localEntry.verified and CircularPhaseDiff(epSec, localEpSec, periodSec) <= PHASE_TOLERANCE then
-        if incomingSt >= (localEntry.seenAt + DRIFT_SNAP_AGE) then
-            local canSilentSnap, combinedHashes = (sourceTier <= 2), nil
-            if not canSilentSnap and sourceTier == 3 then
-                local vc
-                vc, combinedHashes = self:RecordQuorumVote(routeId, epSec, periodSec, sender, oHash4)
-                canSilentSnap = (vc >= 2)
+        if sourceTier == 1 and incomingSt >= (localEntry.seenAt + DRIFT_SNAP_AGE) then
+            -- Fall through to Step 2 so fresh local Tier 1 calibration propagates to stale peers
+        else
+            if incomingSt >= (localEntry.seenAt + DRIFT_SNAP_AGE) then
+                local canSilentSnap, combinedHashes = (sourceTier <= 2), nil
+                if not canSilentSnap and sourceTier == 3 then
+                    local vc
+                    vc, combinedHashes = self:RecordQuorumVote(routeId, epSec, periodSec, sender, oHash4)
+                    canSilentSnap = (vc >= 2)
+                end
+                if canSilentSnap then
+                    local preservedTier = math.min(EffectiveTier(localEntry, nowServer), sourceTier)
+                    VF.Database:SaveSighting(routeId, epSec * 1000, incomingSt, preservedTier, true, combinedHashes or oHash4)
+                    VF:Emit("TIMETABLE_UPDATED", routeId)
+                end
             end
-            if canSilentSnap then
-                local preservedTier = math.min(EffectiveTier(localEntry, nowServer), sourceTier)
-                VF.Database:SaveSighting(routeId, epSec * 1000, incomingSt, preservedTier, true, combinedHashes or oHash4)
-                VF:Emit("TIMETABLE_UPDATED", routeId)
-            end
+            return "ALREADY_KNOWN"
         end
-        return "ALREADY_KNOWN"
     end
 
     -- 2. Tier 1 (Local direct observation) always wins
@@ -298,10 +304,10 @@ function Gossip:OnOverhearYellRoute(routeId, epSec, sender, pktTTL)
     end
 end
 
-function Gossip:QueueYellDelta(routeId, epSec, seenAt, oHash4, nextTTL, senderGridX, senderGridY, isLocalTier1, isCarryRetry)
+function Gossip:QueueYellDelta(routeId, epSec, seenAt, oHash4, nextTTL, senderGridX, senderGridY, isLocalTier1, isCarryRetry, bypassSeen)
     if nextTTL < 0 then return end
     local gKey = QuantizedGossipKey("Y", routeId, epSec)
-    if not isCarryRetry and VF.Database and VF.Database:HasGossipSeen(gKey, 900) then return end
+    if not isCarryRetry and not bypassSeen and VF.Database and VF.Database:HasGossipSeen(gKey, 900) then return end
 
     local okPos, px, py = pcall(UnitPosition, "player")
     if not okPos or type(px) ~= "number" or type(py) ~= "number" then return end
@@ -482,7 +488,8 @@ end
 function Gossip:BroadcastToBNetFriends(routeId, epSec, seenAt, oHash4)
     if not (BNSendGameData and C_BattleNet and C_BattleNet.GetFriendAccountInfo and BNGetNumFriends) then return end
     local code = routeToShort[routeId] or routeId
-    local wire = VF.Codec.CompressPayload(string.format("S|ttl=0|d=%s:%d:%d:%s", code, epSec, math.max(0, GetServerTime() - seenAt), oHash4))
+    local rs = VF:GetRulesetKey()
+    local wire = VF.Codec.CompressPayload(string.format("S|ttl=0|rs=%s|d=%s:%d:%d:%s", rs, code, epSec, math.max(0, GetServerTime() - seenAt), oHash4))
     if #wire > MAX_FRAME_BYTES then return end
     local n = BNGetNumFriends() or 0
     local sent = 0
@@ -535,6 +542,9 @@ local function HandleInbound(wire, channel, sender)
     local plain, ok = VF.Codec.DecompressPayload(wire)
     if not ok or not plain or plain == "" then return end
     rxCount = rxCount + 1
+    if channel == "YELL" then
+        lastOverheardYell = now -- Any valid YELL (REQ or SYNC) engages the 60s unsolicited silence window
+    end
 
     local pType = string.sub(plain, 1, 1)
     if pType == "R" then
@@ -564,7 +574,7 @@ local function HandleInbound(wire, channel, sender)
                         local jitter = 0.5 + (age / FRESH_AGE_SEC) * 2.5 + math.random() * 1.2
                         Gossip:QueueGuildDelta(rId, epSec, s.seenAt, s.oHash4 or "0000", jitter)
                     elseif channel == "YELL" then
-                        Gossip:QueueYellDelta(rId, epSec, s.seenAt, s.oHash4 or "0000", 0, nil, nil, false, false)
+                        Gossip:QueueYellDelta(rId, epSec, s.seenAt, s.oHash4 or "0000", 0, nil, nil, false, false, true)
                     end
                 end
             end
@@ -573,6 +583,12 @@ local function HandleInbound(wire, channel, sender)
     end
 
     if pType ~= "S" then return end
+
+    -- Strict ruleset isolation on Battle.net cross-realm/cross-game messages
+    if channel == "BNET" then
+        local pktRs = string.match(plain, "rs=([^|]+)")
+        if not pktRs or pktRs ~= VF:GetRulesetKey() then return end
+    end
 
     local ttl = tonumber(string.match(plain, "ttl=(%d+)")) or 0
     ttl = math.max(0, math.min(3, ttl))
@@ -607,7 +623,7 @@ local function HandleInbound(wire, channel, sender)
                 if channel == "YELL" and ttl > 0 then
                     Gossip:QueueYellDelta(rId, epSec, st, hashes, ttl - 1, gx, gy, false, false)
                     Gossip:QueueGuildDelta(rId, epSec, st, hashes)
-                elseif channel == "GUILD" or channel == "BNET" or channel == "PARTY" or channel == "RAID" then
+                elseif channel == "GUILD" or channel == "BNET" or channel == "PARTY" or channel == "RAID" or channel == "INSTANCE_CHAT" then
                     Gossip:QueueYellDelta(rId, epSec, st, hashes, 2, nil, nil, false, false)
                 end
             end
