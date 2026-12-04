@@ -1,0 +1,27 @@
+## Interface: 16001
+## Title: |cffE5B842Voyager|r: |cff66CCFFForever|r
+## Notes: Live, zero-chat P2P timetables for Boats, Zeppelins, Airships & the Deeprun Tram in WoW: Forever.
+## Author: HachiDog
+## Version: 1.0.0
+## SavedVariables: VoyagerForeverDB
+## OptionalDeps: OpenMap, GuildLedgerForever
+
+Locales\enUS.lua
+Locales\huHU.lua
+Locales\deDE.lua
+
+Core\Init.lua
+Core\Codec.lua
+Core\Database.lua
+
+Data\TransportRoutes.lua
+
+Core\TransitEngine.lua
+Core\GossipEngine.lua
+Core\PublicAPI.lua
+
+UI\TimetableCard.lua
+UI\TransitTimerBar.lua
+
+Modules\OpenMapBridge.lua
+Modules\WorldMapPins.lua

@@ -1,0 +1,645 @@
+-- Voyager: Forever - Core/GossipEngine.lua
+-- v1.6 P2P Epidemic Gossip Protocol (VYF1)
+-- 100% invisible transports: GUILD, PARTY/RAID/INSTANCE_CHAT, YELL (~300 yd), WHISPER, BNSendGameData.
+-- Implements: 3-Tier Trust + 45m Tier 1 Decay, 2/4-Peer Quorum, Silent Drift Zeroing,
+-- Trickle k=2 (YELL) / k=1 (GUILD/PARTY), Pending-Set Delta Coalescing, Geographic Relay,
+-- Echo-Confirmed Store-Carry-Forward, and 6 Hard Transport Circuit Breakers.
+
+local _, VF = ...
+VF.Gossip = {}
+local Gossip = VF.Gossip
+
+local PREFIX            = VF.PREFIX or "VYF1"
+local MAX_FRAME_BYTES   = 230
+local MAX_AGE_SEC       = 7200  -- 2h hard TTL
+local FRESH_AGE_SEC     = 2700  -- 45m FRESH / Tier 1 decay
+local DRIFT_SNAP_AGE    = 1200  -- 20m silent drift-zeroing
+local PHASE_TOLERANCE   = 5     -- ±5s phase match = ALREADY_KNOWN
+local YELL_MIN_INTERVAL = 180   -- 1 normal/relay YELL / 3 min
+local YELL_CARRY_MIN    = 15    -- 15s min gap for 1 Store-Carry-Forward retry
+local YELL_HOURLY_MAX   = 6     -- Hard cap: 6 YELL / hour total
+local YELL_SILENCE_WIN  = 60    -- 60s silence for unsolicited REQ/gossip
+
+-- Runtime state (zero globals, zero frame taint)
+local yellTimestamps     = {}
+local lastCarryRetryAt   = 0
+local lastOverheardYell  = 0
+local lastSenderRxAt     = {}
+local quorumVotes        = {} -- [routeId] = { bucket, senders = {}, origins = {}, updatedAt }
+local pendingYell        = {} -- [routeId] = { ep, st, oHash4, ttl, kNeeded, isCarry, heardSenders = {} }
+local pendingYellTimer   = nil
+local pendingGuild       = {} -- [routeId] = { ep, st, oHash4 }
+local pendingGuildTimer  = nil
+local carryStates        = {} -- [routeId] = { ep, st, oHash4, dockX, dockY, dockInst, calAt, echoHeard, carryUsed }
+local lastStaleReqAt     = 0
+local lastYellReqAt      = 0
+local sunsetPeers        = {}
+local sunsetMuted        = false
+local rxCount            = 0
+
+-- Compact routeId <-> numeric short code & deterministic bit index mapping
+local routeToShort, shortToRoute, orderedRoutes, routeToBit = {}, {}, {}, {}
+local function BuildRouteCodes()
+    local ids = {}
+    for rId, r in pairs((VF.Data and VF.Data.TransitRoutes) or {}) do
+        if r.kind ~= "lift" then ids[#ids + 1] = rId end
+    end
+    table.sort(ids)
+    orderedRoutes = ids
+    for i, rId in ipairs(ids) do
+        local num = string.match(rId, "(%d+)$") or tostring(i)
+        if shortToRoute[num] then num = "r" .. tostring(i) end
+        routeToShort[rId] = num
+        shortToRoute[num] = rId
+        routeToBit[rId] = i - 1 -- 0-based bit index for REQ missingBitmask
+    end
+end
+
+-- Deterministic 6-char hex digest of all valid routes quantized to 10s buckets (0 bytes exchanged when identical!)
+local function ComputeTableHash()
+    local parts = {}
+    local nowServer = GetServerTime()
+    for _, rId in ipairs(orderedRoutes) do
+        local s = VF.Database and VF.Database:GetSighting(rId)
+        if s and s.verified and s.epochMs and s.seenAt and (nowServer - s.seenAt) <= MAX_AGE_SEC then
+            local bucket = math.floor(math.floor(s.epochMs / 1000 + 0.5) / 10)
+            parts[#parts + 1] = (routeToShort[rId] or rId) .. ":" .. tostring(bucket)
+        end
+    end
+    if #parts == 0 then return "000000" end
+    return VF:Hash6(table.concat(parts, ","))
+end
+
+-- Pure Lua bit helpers (Lua 5.1 safe up to 30 routes)
+local function BuildMissingMask()
+    local nowServer = GetServerTime()
+    local mask = 0
+    for i, rId in ipairs(orderedRoutes) do
+        local s = VF.Database and VF.Database:GetSighting(rId)
+        if not s or not s.verified or (nowServer - (s.seenAt or 0)) >= FRESH_AGE_SEC then
+            mask = mask + (2 ^ (i - 1))
+        end
+    end
+    return mask
+end
+
+local function IsBitSet(mask, bitIdx)
+    if not mask or not bitIdx then return true end
+    local pow = 2 ^ bitIdx
+    return (math.floor(mask / pow) % 2) == 1
+end
+
+local function GetPeriodSec(routeId)
+    local r = VF.Data and VF.Data.TransitRoutes and VF.Data.TransitRoutes[routeId]
+    if not r or not r.period or r.period <= 0 then return nil end
+    return math.floor(r.period / 1000 + 0.5)
+end
+
+local function CircularPhaseDiff(ep1, ep2, periodSec)
+    local d = math.abs((ep1 % periodSec) - (ep2 % periodSec))
+    return math.min(d, periodSec - d)
+end
+
+local function EffectiveTier(entry, nowServer)
+    if not entry then return 99 end
+    if entry.tier == 1 and (nowServer - (entry.seenAt or 0)) >= FRESH_AGE_SEC then
+        return 2
+    end
+    return entry.tier or 3
+end
+
+local function QuantizedGossipKey(channel, routeId, epSec)
+    local bucket = math.floor((epSec or 0) / 10)
+    return channel .. ":" .. routeId .. ":" .. tostring(bucket)
+end
+
+-- ============================================================================
+-- Circuit Breakers (Section 5 & 9.2)
+-- ============================================================================
+local function CanSendYell(now, isActiveWave, isCarryRetry)
+    if sunsetMuted then return false end
+    if InCombatLockdown and InCombatLockdown() then return false end
+    if not isActiveWave and not isCarryRetry and (now - lastOverheardYell) < YELL_SILENCE_WIN then
+        return false
+    end
+    local recent = {}
+    for _, ts in ipairs(yellTimestamps) do
+        if (now - ts) < 3600 then recent[#recent + 1] = ts end
+    end
+    yellTimestamps = recent
+    if #yellTimestamps >= YELL_HOURLY_MAX then return false end
+    local last = yellTimestamps[#yellTimestamps]
+    if isCarryRetry then
+        if (now - lastCarryRetryAt) < YELL_MIN_INTERVAL then return false end
+        if last and (now - last) < YELL_CARRY_MIN then return false end
+    else
+        if last and (now - last) < YELL_MIN_INTERVAL then return false end
+    end
+    return true
+end
+
+function Gossip:SendYellSafe(plainPayload, isActiveWave, isCarryRetry)
+    local now = GetTime()
+    if not CanSendYell(now, isActiveWave, isCarryRetry) then return false end
+    local wire = VF.Codec.CompressPayload(plainPayload)
+    if #wire > MAX_FRAME_BYTES then return false end
+    local ok = pcall(C_ChatInfo.SendAddonMessage, PREFIX, wire, "YELL")
+    if ok then
+        yellTimestamps[#yellTimestamps + 1] = now
+        if isCarryRetry then lastCarryRetryAt = now end
+    end
+    return ok
+end
+
+function Gossip:SendChannelSafe(plainPayload, channel, target)
+    if not channel or not plainPayload then return false end
+    if channel == "GUILD" and (not IsInGuild or not IsInGuild()) then return false end
+    local wire = VF.Codec.CompressPayload(plainPayload)
+    if #wire > MAX_FRAME_BYTES then return false end
+    local ok = pcall(C_ChatInfo.SendAddonMessage, PREFIX, wire, channel, target)
+    return ok
+end
+
+-- ============================================================================
+-- Quorum Tracker & v1.6 Sighting Evaluator (Section 2 & 9.3)
+-- ============================================================================
+function Gossip:RecordQuorumVote(routeId, epSec, periodSec, sender, oHashStr)
+    local now = GetServerTime()
+    local q = quorumVotes[routeId]
+    if not q or (now - q.updatedAt) > 600 or CircularPhaseDiff(epSec, q.epSec, periodSec) > PHASE_TOLERANCE then
+        q = { epSec = epSec, senders = {}, origins = {}, updatedAt = now }
+        quorumVotes[routeId] = q
+    end
+    q.updatedAt = now
+    if sender and sender ~= "" then q.senders[sender] = true end
+    for token in string.gmatch(tostring(oHashStr or ""), "([^%+]+)") do
+        if #token >= 3 then q.origins[token] = true end
+    end
+    local sCount, oCount = 0, 0
+    local oList = {}
+    for _ in pairs(q.senders) do sCount = sCount + 1 end
+    for k in pairs(q.origins) do oCount = oCount + 1; oList[#oList + 1] = k end
+    table.sort(oList)
+    local combined = (#oList >= 2) and (oList[1] .. "+" .. oList[2]) or (oList[1] or oHashStr or "")
+    return math.min(sCount, oCount), combined
+end
+
+function Gossip:EvaluateSighting(routeId, epSec, ageSec, oHash4, sender, sourceTier)
+    local nowServer = GetServerTime()
+    if type(ageSec) ~= "number" or ageSec < 0 or ageSec > MAX_AGE_SEC then
+        return "REJECTED"
+    end
+    local incomingSt = nowServer - ageSec
+    if incomingSt > (nowServer + 120) then return "REJECTED" end
+
+    local periodSec = GetPeriodSec(routeId)
+    if not periodSec then return "REJECTED" end
+
+    local localEntry = VF.Database and VF.Database:GetSighting(routeId)
+    local localValid = localEntry and ((nowServer - localEntry.seenAt) <= MAX_AGE_SEC)
+    local localEpSec = localEntry and math.floor((localEntry.epochMs or 0) / 1000 + 0.5) or 0
+
+    -- 1. Phase equivalence: ONLY already-VERIFIED sightings short-circuit as ALREADY_KNOWN.
+    --    Silent Drift Zeroing: >= 20m newer verified sighting refreshes local (ep, seenAt) with 0 relays,
+    --    preserving higher effective trust tier (Tier 1/2 never downgraded to Tier 3).
+    if localValid and localEntry.verified and CircularPhaseDiff(epSec, localEpSec, periodSec) <= PHASE_TOLERANCE then
+        if incomingSt >= (localEntry.seenAt + DRIFT_SNAP_AGE) then
+            local canSilentSnap, combinedHashes = (sourceTier <= 2), nil
+            if not canSilentSnap and sourceTier == 3 then
+                local vc
+                vc, combinedHashes = self:RecordQuorumVote(routeId, epSec, periodSec, sender, oHash4)
+                canSilentSnap = (vc >= 2)
+            end
+            if canSilentSnap then
+                local preservedTier = math.min(EffectiveTier(localEntry, nowServer), sourceTier)
+                VF.Database:SaveSighting(routeId, epSec * 1000, incomingSt, preservedTier, true, combinedHashes or oHash4)
+                VF:Emit("TIMETABLE_UPDATED", routeId)
+            end
+        end
+        return "ALREADY_KNOWN"
+    end
+
+    -- 2. Tier 1 (Local direct observation) always wins
+    if sourceTier == 1 then
+        VF.Database:SaveSighting(routeId, epSec * 1000, incomingSt, 1, true, oHash4)
+        VF:Emit("CALIBRATED", routeId)
+        VF:Emit("TIMETABLE_UPDATED", routeId)
+        return "ACCEPTED_VERIFIED"
+    end
+
+    local curTier = localValid and EffectiveTier(localEntry, nowServer) or 99
+
+    -- 3. Tier 2 (Guild / Battle.net friend)
+    if sourceTier == 2 then
+        local canOverrideTier1 = (curTier == 1) and (incomingSt > localEntry.seenAt + 600)
+        if (not localValid) or (not localEntry.verified) or (curTier >= 2 and incomingSt > localEntry.seenAt) or canOverrideTier1 then
+            VF.Database:SaveSighting(routeId, epSec * 1000, incomingSt, 2, true, oHash4)
+            VF:Emit("TIMETABLE_UPDATED", routeId)
+            return "ACCEPTED_VERIFIED"
+        end
+        return "REJECTED"
+    end
+
+    -- 4. Tier 3 (Public YELL / Stranger PARTY)
+    local voteCount, combinedHashes = self:RecordQuorumVote(routeId, epSec, periodSec, sender, oHash4)
+
+    -- Empty OR still-TENTATIVE slot: promote immediately on 2+ quorum (no timestamp penalty)
+    if (not localValid) or (not localEntry.verified) then
+        if voteCount >= 2 then
+            local bestSt = localValid and math.max(localEntry.seenAt, incomingSt) or incomingSt
+            VF.Database:SaveSighting(routeId, epSec * 1000, bestSt, 3, true, combinedHashes or oHash4)
+            VF:Emit("TIMETABLE_UPDATED", routeId)
+            return "ACCEPTED_VERIFIED"
+        end
+        if not localValid then
+            VF.Database:SaveSighting(routeId, epSec * 1000, incomingSt, 3, false, oHash4) -- TENTATIVE (never relayed!)
+            VF:Emit("TIMETABLE_UPDATED", routeId)
+        end
+        return "ACCEPTED_TENTATIVE"
+    end
+
+    -- Existing valid VERIFIED entry: strict freshness + quorum (2+ for Tier 3, 4+ emergency for Tier 1/2)
+    if incomingSt <= localEntry.seenAt then return "REJECTED" end
+    if curTier == 3 and voteCount >= 2 then
+        VF.Database:SaveSighting(routeId, epSec * 1000, incomingSt, 3, true, combinedHashes or oHash4)
+        VF:Emit("TIMETABLE_UPDATED", routeId)
+        return "ACCEPTED_VERIFIED"
+    elseif curTier <= 2 and voteCount >= 4 and incomingSt > (localEntry.seenAt + 1800) then
+        VF.Database:SaveSighting(routeId, epSec * 1000, incomingSt, 3, true, combinedHashes or oHash4)
+        VF:Emit("TIMETABLE_UPDATED", routeId)
+        return "ACCEPTED_VERIFIED"
+    end
+    return "REJECTED"
+end
+
+-- ============================================================================
+-- Trickle k=2 (YELL) / k=1 (GUILD), Delta Coalescing & Geographic Relay (9.4)
+-- ============================================================================
+function Gossip:OnOverhearYellRoute(routeId, epSec, sender, pktTTL)
+    lastOverheardYell = GetTime()
+    local periodSec = GetPeriodSec(routeId)
+    if not periodSec then return end
+
+    -- Echo confirmation for Store-Carry-Forward: any relay (ttl < 3) confirms city mesh caught the wave!
+    local carry = carryStates[routeId]
+    if carry and pktTTL and pktTTL < 3 and CircularPhaseDiff(epSec, carry.ep, periodSec) <= PHASE_TOLERANCE then
+        carry.echoHeard = true
+    end
+
+    local item = pendingYell[routeId]
+    if not item then return end
+    if CircularPhaseDiff(epSec, item.ep, periodSec) <= PHASE_TOLERANCE then
+        item.heardSenders[sender] = true
+        local cnt = 0
+        for _ in pairs(item.heardSenders) do cnt = cnt + 1 end
+        if cnt >= item.kNeeded then
+            pendingYell[routeId] = nil -- Trickle suppression: drop ONLY this route from batch!
+        end
+    end
+end
+
+function Gossip:QueueYellDelta(routeId, epSec, seenAt, oHash4, nextTTL, senderGridX, senderGridY, isLocalTier1, isCarryRetry)
+    if nextTTL < 0 then return end
+    local gKey = QuantizedGossipKey("Y", routeId, epSec)
+    if not isCarryRetry and VF.Database and VF.Database:HasGossipSeen(gKey, 900) then return end
+
+    local okPos, px, py = pcall(UnitPosition, "player")
+    if not okPos or type(px) ~= "number" or type(py) ~= "number" then return end
+
+    local delay
+    if isLocalTier1 or isCarryRetry then
+        delay = 3.0 + math.random() * 22.0
+    elseif senderGridX and senderGridY then
+        local dist = math.sqrt((px - senderGridX)^2 + (py - senderGridY)^2)
+        if dist < 180 then return end
+        delay = 2.0 + (1.0 - math.min(1.0, (dist - 180) / 120)) * 8.0 + math.random() * 2.0
+    else
+        delay = 5.0 + math.random() * 15.0
+    end
+
+    local existing = pendingYell[routeId]
+    local periodSec = GetPeriodSec(routeId)
+    if existing and periodSec and CircularPhaseDiff(epSec, existing.ep, periodSec) <= PHASE_TOLERANCE then
+        existing.ttl = math.max(existing.ttl, math.min(3, nextTTL))
+        if isCarryRetry then existing.isCarry = true end
+    else
+        pendingYell[routeId] = {
+            ep = epSec, st = seenAt, oHash4 = oHash4,
+            ttl = math.min(3, nextTTL), kNeeded = 2,
+            isCarry = isCarryRetry and true or false,
+            heardSenders = {},
+        }
+    end
+
+    if not pendingYellTimer then
+        pendingYellTimer = C_Timer.NewTimer(delay, function()
+            pendingYellTimer = nil
+            local nowServer = GetServerTime()
+            local list = {}
+            for rId, it in pairs(pendingYell) do
+                local age = math.max(0, nowServer - it.st)
+                if age <= MAX_AGE_SEC then
+                    list[#list + 1] = { rId = rId, it = it, age = age }
+                else
+                    pendingYell[rId] = nil
+                end
+            end
+            if #list == 0 then return end
+            table.sort(list, function(a, b) return a.age < b.age end)
+
+            local parts, sentIds, minTTL, hasCarry = {}, {}, 3, false
+            for i = 1, math.min(6, #list) do
+                local entry = list[i]
+                local code = routeToShort[entry.rId] or entry.rId
+                parts[#parts + 1] = string.format("%s:%d:%d:%s", code, entry.it.ep, entry.age, entry.it.oHash4)
+                sentIds[#sentIds + 1] = entry.rId
+                if entry.it.ttl < minTTL then minTTL = entry.it.ttl end
+                if entry.it.isCarry then hasCarry = true end
+            end
+
+            local okP, cx, cy = pcall(UnitPosition, "player")
+            if not okP or type(cx) ~= "number" or type(cy) ~= "number" then return end
+            local gx = math.floor(cx / 50 + 0.5) * 50
+            local gy = math.floor(cy / 50 + 0.5) * 50
+            local payload = string.format("S|ttl=%d|x=%d|y=%d|d=%s", minTTL, gx, gy, table.concat(parts, ","))
+
+            if Gossip:SendYellSafe(payload, true, hasCarry) then
+                for _, rId in ipairs(sentIds) do
+                    local it = pendingYell[rId]
+                    if it and VF.Database then
+                        VF.Database:MarkGossipSeen(QuantizedGossipKey("Y", rId, it.ep))
+                    end
+                    pendingYell[rId] = nil
+                end
+            end
+        end)
+    end
+end
+
+function Gossip:QueueGuildDelta(routeId, epSec, seenAt, oHash4, customDelay)
+    if not IsInGuild or not IsInGuild() then return end
+    local gKey = QuantizedGossipKey("G", routeId, epSec)
+    if not customDelay and VF.Database and VF.Database:HasGossipSeen(gKey, 1800) then return end
+
+    pendingGuild[routeId] = { ep = epSec, st = seenAt, oHash4 = oHash4 }
+    if not pendingGuildTimer then
+        local delay = customDelay or (1.5 + math.random() * 4.5)
+        pendingGuildTimer = C_Timer.NewTimer(delay, function()
+            pendingGuildTimer = nil
+            local nowServer = GetServerTime()
+            local list = {}
+            for rId, it in pairs(pendingGuild) do
+                local age = math.max(0, nowServer - it.st)
+                if age <= MAX_AGE_SEC then
+                    list[#list + 1] = { rId = rId, it = it, age = age }
+                else
+                    pendingGuild[rId] = nil
+                end
+            end
+            if #list == 0 then return end
+            table.sort(list, function(a, b) return a.age < b.age end)
+            local parts, sentIds = {}, {}
+            for i = 1, math.min(6, #list) do
+                local entry = list[i]
+                local code = routeToShort[entry.rId] or entry.rId
+                parts[#parts + 1] = string.format("%s:%d:%d:%s", code, entry.it.ep, entry.age, entry.it.oHash4)
+                sentIds[#sentIds + 1] = entry.rId
+            end
+            local payload = "S|ttl=0|d=" .. table.concat(parts, ",")
+            if Gossip:SendChannelSafe(payload, "GUILD") then
+                for _, rId in ipairs(sentIds) do
+                    local it = pendingGuild[rId]
+                    if it and VF.Database then
+                        VF.Database:MarkGossipSeen(QuantizedGossipKey("G", rId, it.ep))
+                    end
+                    pendingGuild[rId] = nil
+                end
+            end
+        end)
+    end
+end
+
+-- ============================================================================
+-- Echo-Confirmed Store-Carry-Forward ("Mobile Data Mule", Section 4.4)
+-- ============================================================================
+function Gossip:OnLocalCalibration(routeId, epochMs, seenAt)
+    local epSec = math.floor(epochMs / 1000 + 0.5)
+    local myHash = VF:Hash4(VF:GetPlayerFullName())
+    local res = self:EvaluateSighting(routeId, epSec, 0, myHash, VF:GetPlayerFullName(), 1)
+    if res ~= "ACCEPTED_VERIFIED" then return end
+
+    -- EVERY locally calibrated Tier 1 rider records carry state (even if dock YELL gets suppressed by k=2!)
+    local okP, px, py, _, pInst = pcall(UnitPosition, "player")
+    if okP and type(px) == "number" and type(py) == "number" then
+        carryStates[routeId] = {
+            ep = epSec, st = seenAt, oHash4 = myHash,
+            dockX = px, dockY = py, dockInst = pInst,
+            calAt = GetTime(), echoHeard = false, carryUsed = false,
+        }
+    end
+
+    -- Propagate to GUILD (k=1), INSTANCE_CHAT/PARTY/RAID (if grouped), YELL (k=2, ttl=3), and Battle.net friends
+    self:QueueGuildDelta(routeId, epSec, seenAt, myHash)
+    self:QueueYellDelta(routeId, epSec, seenAt, myHash, 3, nil, nil, true, false)
+    if IsInGroup and IsInGroup() then
+        local ch
+        if LE_PARTY_CATEGORY_INSTANCE and IsInGroup(LE_PARTY_CATEGORY_INSTANCE) then
+            ch = "INSTANCE_CHAT"
+        elseif IsInRaid and IsInRaid() then
+            ch = "RAID"
+        else
+            ch = "PARTY"
+        end
+        local code = routeToShort[routeId] or routeId
+        self:SendChannelSafe(string.format("S|ttl=0|d=%s:%d:0:%s", code, epSec, myHash), ch)
+    end
+    self:BroadcastToBNetFriends(routeId, epSec, seenAt, myHash)
+end
+
+function Gossip:CheckCarryDisplacement(px, py, pInst)
+    local now = GetTime()
+    for rId, c in pairs(carryStates) do
+        local elapsed = now - c.calAt
+        if c.echoHeard or c.carryUsed or elapsed > 600 then
+            carryStates[rId] = nil
+        elseif elapsed >= 15 then
+            local movedFar = (pInst ~= c.dockInst)
+            if not movedFar then
+                local dx, dy = px - c.dockX, py - c.dockY
+                movedFar = ((dx * dx + dy * dy) >= (250 * 250))
+            end
+            if movedFar then
+                c.carryUsed = true
+                self:QueueYellDelta(rId, c.ep, c.st, c.oHash4, 3, nil, nil, false, true)
+            end
+        end
+    end
+end
+
+-- ============================================================================
+-- Battle.net Cross-Layer / Cross-Faction Bridge (BNSendGameData)
+-- ============================================================================
+function Gossip:BroadcastToBNetFriends(routeId, epSec, seenAt, oHash4)
+    if not (BNSendGameData and C_BattleNet and C_BattleNet.GetFriendAccountInfo and BNGetNumFriends) then return end
+    local code = routeToShort[routeId] or routeId
+    local wire = VF.Codec.CompressPayload(string.format("S|ttl=0|d=%s:%d:%d:%s", code, epSec, math.max(0, GetServerTime() - seenAt), oHash4))
+    if #wire > MAX_FRAME_BYTES then return end
+    local n = BNGetNumFriends() or 0
+    local sent = 0
+    for i = 1, n do
+        local acc = C_BattleNet.GetFriendAccountInfo(i)
+        local game = acc and acc.gameAccountInfo
+        if game and game.isOnline and game.gameAccountID and game.clientProgram == "WoW" then
+            pcall(BNSendGameData, game.gameAccountID, PREFIX, wire)
+            sent = sent + 1
+            if sent >= 8 then break end
+        end
+    end
+end
+
+-- ============================================================================
+-- Pull-on-Need (REQ) & Storm-Free k=1 Guild Replies
+-- ============================================================================
+function Gossip:MaybeRequestStale()
+    local now = GetTime()
+    if (now - lastStaleReqAt) < 900 then return end -- 15 min global cooldown
+    lastStaleReqAt = now
+
+    local mask = BuildMissingMask()
+    if mask == 0 then return end -- All routes are fresh (< 45m), 0 bytes needed!
+
+    local reqPayload = string.format("R|v=%s|m=%x|h=%s", VF.version, mask, ComputeTableHash())
+    if IsInGuild and IsInGuild() then
+        self:SendChannelSafe(reqPayload, "GUILD")
+    elseif (now - lastYellReqAt) >= 1800 then
+        -- Unguilded player: at most 1 REQ on YELL per 30 min, strictly subject to 60s silence window
+        if self:SendYellSafe(reqPayload, false, false) then
+            lastYellReqAt = now
+        end
+    end
+end
+
+-- ============================================================================
+-- Inbound Packet Dispatcher (Strict pcall validation + per-sender throttle)
+-- ============================================================================
+local function HandleInbound(wire, channel, sender)
+    if type(wire) ~= "string" or #wire == 0 or #wire > MAX_FRAME_BYTES then return end
+    local myFull = VF:GetPlayerFullName()
+    if sender and (sender == myFull or VF:ShortName(sender) == VF:ShortName(myFull)) then return end
+
+    local now = GetTime()
+    local sKey = sender or "anon"
+    if lastSenderRxAt[sKey] and (now - lastSenderRxAt[sKey]) < 1.5 then return end
+    lastSenderRxAt[sKey] = now
+
+    local plain, ok = VF.Codec.DecompressPayload(wire)
+    if not ok or not plain or plain == "" then return end
+    rxCount = rxCount + 1
+
+    local pType = string.sub(plain, 1, 1)
+    if pType == "R" then
+        -- Incoming REQ: check Major Version Sunset, then tHash (0 bytes if identical!), then missingBitmask
+        local ver = string.match(plain, "v=(%d+)%.")
+        if ver and tonumber(ver) >= 2 then
+            sunsetPeers[sKey] = true
+            local c = 0; for _ in pairs(sunsetPeers) do c = c + 1 end
+            if c >= 3 then sunsetMuted = true end
+        end
+        local peerHash = string.match(plain, "h=([0-9a-fA-F]+)")
+        if peerHash and peerHash ~= "000000" and peerHash == ComputeTableHash() then
+            return -- Identical timetable digest -> 0 bytes exchanged!
+        end
+        local maskHex = string.match(plain, "m=([0-9a-fA-F]+)")
+        local reqMask = maskHex and tonumber(maskHex, 16) or nil
+
+        local nowServer = GetServerTime()
+        local sightings = VF.Database and VF.Database:GetSightingsTable() or {}
+        for rId, s in pairs(sightings) do
+            local wanted = (not reqMask) or IsBitSet(reqMask, routeToBit[rId])
+            if wanted and s.verified and s.seenAt and s.epochMs then
+                local age = nowServer - s.seenAt
+                if age >= 0 and age <= FRESH_AGE_SEC then
+                    local epSec = math.floor(s.epochMs / 1000 + 0.5)
+                    if channel == "GUILD" then
+                        local jitter = 0.5 + (age / FRESH_AGE_SEC) * 2.5 + math.random() * 1.2
+                        Gossip:QueueGuildDelta(rId, epSec, s.seenAt, s.oHash4 or "0000", jitter)
+                    elseif channel == "YELL" then
+                        Gossip:QueueYellDelta(rId, epSec, s.seenAt, s.oHash4 or "0000", 0, nil, nil, false, false)
+                    end
+                end
+            end
+        end
+        return
+    end
+
+    if pType ~= "S" then return end
+
+    local ttl = tonumber(string.match(plain, "ttl=(%d+)")) or 0
+    ttl = math.max(0, math.min(3, ttl))
+    local gx = tonumber(string.match(plain, "x=([%-%d]+)"))
+    local gy = tonumber(string.match(plain, "y=([%-%d]+)"))
+    local dataStr = string.match(plain, "d=([^|]+)")
+    if not dataStr then return end
+
+    local sourceTier = (channel == "GUILD" or channel == "BNET") and 2 or 3
+
+    for entry in string.gmatch(dataStr, "([^,]+)") do
+        local code, epStr, ageStr, oHash4 = string.match(entry, "^([^:]+):(%d+):(%d+):([^:]+)$")
+        local rId = code and (shortToRoute[code] or (VF.Data.TransitRoutes and VF.Data.TransitRoutes[code] and code))
+        local epSec = tonumber(epStr)
+        local ageSec = tonumber(ageStr)
+        if rId and epSec and ageSec and oHash4 then
+            if channel == "YELL" then
+                Gossip:OnOverhearYellRoute(rId, epSec, sKey, ttl)
+            elseif channel == "GUILD" and pendingGuild[rId] then
+                -- Trickle k=1 suppression on GUILD
+                local pSec = GetPeriodSec(rId)
+                if pSec and CircularPhaseDiff(epSec, pendingGuild[rId].ep, pSec) <= PHASE_TOLERANCE then
+                    pendingGuild[rId] = nil
+                end
+            end
+
+            local res = Gossip:EvaluateSighting(rId, epSec, ageSec, oHash4, sKey, sourceTier)
+            if res == "ACCEPTED_VERIFIED" then
+                local stored = VF.Database:GetSighting(rId)
+                local st = (stored and stored.seenAt) or (GetServerTime() - ageSec)
+                local hashes = (stored and stored.oHash4) or oHash4
+                if channel == "YELL" and ttl > 0 then
+                    Gossip:QueueYellDelta(rId, epSec, st, hashes, ttl - 1, gx, gy, false, false)
+                    Gossip:QueueGuildDelta(rId, epSec, st, hashes)
+                elseif channel == "GUILD" or channel == "BNET" or channel == "PARTY" or channel == "RAID" then
+                    Gossip:QueueYellDelta(rId, epSec, st, hashes, 2, nil, nil, false, false)
+                end
+            end
+        end
+    end
+end
+
+function Gossip:GetStats()
+    return {
+        yellsLastHour = #yellTimestamps,
+        yellHourlyMax = YELL_HOURLY_MAX,
+        rxCount       = rxCount,
+        sunsetMuted   = sunsetMuted,
+    }
+end
+
+VF:RegisterGameEvent("PLAYER_LOGIN", function()
+    BuildRouteCodes()
+    if C_ChatInfo and C_ChatInfo.RegisterAddonMessagePrefix then
+        C_ChatInfo.RegisterAddonMessagePrefix(PREFIX)
+    end
+    C_Timer.After(12, function()
+        Gossip:MaybeRequestStale()
+    end)
+end)
+
+VF:RegisterGameEvent("CHAT_MSG_ADDON", function(prefix, message, channel, sender)
+    if prefix ~= PREFIX then return end
+    pcall(HandleInbound, message, channel, sender)
+end)
+
+VF:RegisterGameEvent("BN_CHAT_MSG_ADDON", function(prefix, message, _, senderId)
+    if prefix ~= PREFIX then return end
+    pcall(HandleInbound, message, "BNET", "bnet:" .. tostring(senderId or "0"))
+end)

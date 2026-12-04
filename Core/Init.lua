@@ -1,0 +1,306 @@
+-- Voyager: Forever - Core/Init.lua
+local ADDON_NAME, VF = ...
+_G.VoyagerForever = VF
+
+local tocVersion = (C_AddOns and C_AddOns.GetAddOnMetadata and C_AddOns.GetAddOnMetadata(ADDON_NAME, "Version"))
+    or (GetAddOnMetadata and GetAddOnMetadata(ADDON_NAME, "Version"))
+VF.version = (tocVersion and tocVersion ~= "" and tocVersion) or "1.0.0"
+VF.ADDON_NAME = ADDON_NAME
+VF.PREFIX = "VYF1"
+
+-- Locale initialization (defaults to client locale if available, else enUS)
+local clientLocale = (GetLocale and GetLocale()) or "enUS"
+local baseLocale = (VF.Locales and VF.Locales["enUS"]) or {}
+local activeLocale = (VF.Locales and VF.Locales[clientLocale]) or baseLocale
+VF.L = setmetatable({}, {
+    __index = function(_, k)
+        return activeLocale[k] or baseLocale[k] or k
+    end,
+})
+
+function VF:Print(msg)
+    if DEFAULT_CHAT_FRAME and DEFAULT_CHAT_FRAME.AddMessage then
+        DEFAULT_CHAT_FRAME:AddMessage("|cffE5B842[Voyager]|r " .. tostring(msg))
+    end
+end
+
+function VF:ShortName(fullName)
+    if not fullName or fullName == "" then return "" end
+    local dash = string.find(fullName, "-", 1, true)
+    if dash then return string.sub(fullName, 1, dash - 1) end
+    return fullName
+end
+
+function VF:GetPlayerFullName()
+    local name, realm = UnitFullName and UnitFullName("player")
+    name = name or (UnitName and UnitName("player")) or "Unknown"
+    realm = (realm and realm ~= "" and realm) or (GetNormalizedRealmName and GetNormalizedRealmName()) or (GetRealmName and GetRealmName()) or "Realm"
+    realm = string.gsub(realm, "%s+", "")
+    return name .. "-" .. realm
+end
+
+-- Ruleset key for Account-wide Shared DB (boats/zeppelins share clock across layers on same ruleset)
+function VF:GetRulesetKey()
+    local realm = (GetRealmName and GetRealmName()) or "Forever"
+    local lower = string.lower(realm)
+    if string.find(lower, "pvp", 1, true) then
+        return "PVP"
+    elseif string.find(lower, "rp", 1, true) then
+        return "RP"
+    elseif string.find(lower, "hc", 1, true) or string.find(lower, "hardcore", 1, true) then
+        return "HC"
+    end
+    return "NORMAL"
+end
+
+-- Deterministic FNV-1a 32-bit hash (pure Lua 5.1, no bitop dependency)
+local function FNV1a32(str)
+    str = tostring(str or "")
+    local h = 2166136261
+    for i = 1, #str do
+        local b = string.byte(str, i)
+        -- Pure Lua XOR for 8-bit byte with low 8 bits of h
+        local lo = h % 256
+        local hi = h - lo
+        local x = 0
+        local p = 1
+        for _ = 1, 8 do
+            local b1 = lo % 2
+            local b2 = b % 2
+            if b1 ~= b2 then x = x + p end
+            lo = (lo - b1) / 2
+            b = (b - b2) / 2
+            p = p * 2
+        end
+        h = ((hi + x) * 16777619) % 4294967296
+    end
+    return h
+end
+
+function VF:Hash4(str)
+    return string.format("%04x", FNV1a32(str) % 65536)
+end
+
+function VF:Hash6(str)
+    return string.format("%06x", FNV1a32(str) % 16777216)
+end
+
+function VF:FormatTime(sec)
+    sec = math.max(0, math.floor((tonumber(sec) or 0) + 0.5))
+    local m = math.floor(sec / 60)
+    local s = sec % 60
+    if m > 0 then
+        return string.format("%d:%02d", m, s)
+    end
+    return string.format("%ds", s)
+end
+
+-- Lightweight Game Event & Internal Event Bus
+local eventFrame = CreateFrame("Frame")
+local gameHandlers = {}
+local busHandlers = {}
+
+eventFrame:SetScript("OnEvent", function(_, event, ...)
+    local list = gameHandlers[event]
+    if not list then return end
+    for i = 1, #list do
+        local ok, err = pcall(list[i], ...)
+        if not ok and VF.db and VF.db.settings and VF.db.settings.debug then
+            VF:Print("|cffF56565Event error (" .. tostring(event) .. "):|r " .. tostring(err))
+        end
+    end
+end)
+
+function VF:RegisterGameEvent(event, fn)
+    if not event or type(fn) ~= "function" then return end
+    if not gameHandlers[event] then
+        gameHandlers[event] = {}
+        pcall(eventFrame.RegisterEvent, eventFrame, event)
+    end
+    gameHandlers[event][#gameHandlers[event] + 1] = fn
+end
+
+function VF:On(event, fn)
+    if not event or type(fn) ~= "function" then return end
+    busHandlers[event] = busHandlers[event] or {}
+    busHandlers[event][#busHandlers[event] + 1] = fn
+end
+
+function VF:Emit(event, ...)
+    local list = busHandlers[event]
+    if not list then return end
+    for i = 1, #list do
+        pcall(list[i], ...)
+    end
+end
+
+-- Slash Commands (/vf and /voyager)
+SLASH_VOYAGERFOREVER1 = "/vf"
+SLASH_VOYAGERFOREVER2 = "/voyager"
+SlashCmdList["VOYAGERFOREVER"] = function(msg)
+    local cmd = string.lower(strtrim(msg or ""))
+    if cmd == "" or cmd == "toggle" or cmd == "show" then
+        if VF.TimetableCard and VF.TimetableCard.Toggle then
+            VF.TimetableCard:Toggle("local")
+        end
+    elseif cmd == "all" or cmd == "world" then
+        if VF.TimetableCard and VF.TimetableCard.ShowMode then
+            VF.TimetableCard:ShowMode("all")
+        end
+    elseif cmd == "settings" or cmd == "config" or cmd == "options" then
+        if VF.Settings and VF.Settings.Toggle then
+            VF.Settings:Toggle()
+        end
+    elseif cmd == "status" then
+        local count, fresh, stale = 0, 0, 0
+        local now = GetServerTime()
+        local sightings = VF.Database and VF.Database:GetSightingsTable() or {}
+        for _, s in pairs(sightings) do
+            local age = now - (s.seenAt or 0)
+            if age <= 7200 then
+                count = count + 1
+                if age <= 2700 then fresh = fresh + 1 else stale = stale + 1 end
+            end
+        end
+        local stats = (VF.Gossip and VF.Gossip.GetStats and VF.Gossip:GetStats()) or {}
+        VF:Print(string.format("v%s | Ruleset: %s | Routes: %d (%d fresh, %d stale) | YELLs/1h: %d/%d | RX: %d",
+            VF.version, VF:GetRulesetKey(), count, fresh, stale,
+            stats.yellsLastHour or 0, stats.yellHourlyMax or 6, stats.rxCount or 0))
+    elseif cmd == "drift" then
+        if VF.Transit and VF.Transit.PrintDriftReport then
+            VF.Transit:PrintDriftReport()
+        end
+    elseif cmd == "reset" then
+        if VF.db then
+            VF.db.cardPos = nil
+            VF.db.barPos = nil
+        end
+        if VF.TimetableCard and VF.TimetableCard.ResetPosition then VF.TimetableCard:ResetPosition() end
+        if VF.TimerBar and VF.TimerBar.ResetPosition then VF.TimerBar:ResetPosition() end
+        VF:Print(VF.L["CMD_RESET_DONE"])
+    elseif cmd == "clear" then
+        if VF.Database then
+            local rs = VF:GetRulesetKey()
+            if VF.db and VF.db.sightings then VF.db.sightings[rs] = {} end
+            VF:Emit("TIMETABLE_UPDATED")
+            VF:Print("Cleared local sightings for ruleset " .. rs .. ".")
+        end
+    elseif cmd == "debug" then
+        if VF.db and VF.db.settings then
+            VF.db.settings.debug = not VF.db.settings.debug
+            VF:Print("Debug mode: " .. tostring(VF.db.settings.debug))
+        end
+    elseif string.sub(cmd, 1, 4) == "poly" then
+        -- TEMPORARY DEV TOOL: 4-corner pier polygon recorder (remove once all piers are mapped)
+        local arg = strtrim(string.sub(msg or "", 5))
+        local lowArg = string.lower(arg)
+        VF._polyBuf = VF._polyBuf or {}
+
+        local function ShowPolyExportWindow()
+            if not VF._polyWin then
+                local f = CreateFrame("Frame", "VoyagerPolyExportFrame", UIParent, "BackdropTemplate")
+                f:SetSize(560, 260)
+                f:SetPoint("CENTER")
+                f:SetFrameStrata("DIALOG")
+                f:SetMovable(true); f:EnableMouse(true); f:RegisterForDrag("LeftButton")
+                f:SetScript("OnDragStart", f.StartMoving); f:SetScript("OnDragStop", f.StopMovingOrSizing)
+                f:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8x8", edgeFile = "Interface\\Buttons\\WHITE8x8", edgeSize = 1 })
+                f:SetBackdropColor(0.06, 0.08, 0.12, 0.96)
+                f:SetBackdropBorderColor(0.85, 0.68, 0.25, 0.9)
+                local t = f:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+                t:SetPoint("TOPLEFT", 10, -8); t:SetText("|cffE5B842Voyager /vf poly Export (Ctrl+A, Ctrl+C)|r")
+                local xBtn = CreateFrame("Button", nil, f)
+                xBtn:SetSize(22, 22); xBtn:SetPoint("TOPRIGHT", -6, -4)
+                local xt = xBtn:CreateFontString(nil, "OVERLAY", "GameFontNormal"); xt:SetPoint("CENTER"); xt:SetText("|cffA0AEC0x|r")
+                xBtn:SetScript("OnClick", function() f:Hide() end)
+                local clrBtn = CreateFrame("Button", nil, f, "BackdropTemplate")
+                clrBtn:SetSize(74, 18); clrBtn:SetPoint("RIGHT", xBtn, "LEFT", -6, 0)
+                clrBtn:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8x8", edgeFile = "Interface\\Buttons\\WHITE8x8", edgeSize = 1 })
+                clrBtn:SetBackdropColor(0.25, 0.10, 0.10, 0.9); clrBtn:SetBackdropBorderColor(0.85, 0.35, 0.35, 0.8)
+                local ct = clrBtn:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall"); ct:SetPoint("CENTER"); ct:SetText("Clear All")
+                clrBtn:SetScript("OnClick", function()
+                    VF._polyBuf = {}
+                    if VF.db then VF.db.polyExport = {} end
+                    f._lockedText = ""
+                    f.eb:SetText("")
+                    VF:Print("Poly export list cleared.")
+                end)
+                local sf = CreateFrame("ScrollFrame", nil, f, "UIPanelScrollFrameTemplate")
+                sf:SetPoint("TOPLEFT", 10, -30); sf:SetPoint("BOTTOMRIGHT", -30, 10)
+                local eb = CreateFrame("EditBox", nil, sf)
+                eb:SetMultiLine(true); eb:SetAutoFocus(false); eb:SetFontObject(ChatFontNormal)
+                eb:SetWidth(510); eb:SetScript("OnEscapePressed", function() eb:ClearFocus(); f:Hide() end)
+                eb:SetScript("OnTextChanged", function(self, userInput)
+                    if userInput and f._lockedText ~= nil then
+                        self:SetText(f._lockedText)
+                        self:HighlightText()
+                    end
+                end)
+                sf:SetScrollChild(eb)
+                f.eb = eb
+                VF._polyWin = f
+            end
+            local list = (VF.db and VF.db.polyExport) or {}
+            local txt = table.concat(list, "\n")
+            VF._polyWin._lockedText = txt
+            VF._polyWin.eb:SetText(txt)
+            VF._polyWin:Show()
+            VF._polyWin.eb:HighlightText()
+        end
+
+        if lowArg == "reset" then
+            VF._polyBuf = {}
+            VF._polyLabel = nil
+            VF:Print("Poly buffer cleared (0 pts).")
+        elseif lowArg == "undo" then
+            if #VF._polyBuf > 0 then
+                table.remove(VF._polyBuf)
+                VF:Print(string.format("Removed last corner (%d pts left).", #VF._polyBuf))
+            else
+                VF:Print("Poly buffer is empty.")
+            end
+        elseif lowArg == "clearall" then
+            VF._polyBuf = {}
+            VF._polyLabel = nil
+            if VF.db then VF.db.polyExport = {} end
+            VF:Print("All saved poly exports cleared.")
+        elseif lowArg == "show" then
+            ShowPolyExportWindow()
+        elseif lowArg == "close" or lowArg == "done" or lowArg == "end" then
+            local p = VF._polyBuf
+            if #p < 3 then
+                VF:Print("|cffF56565Need at least 3 points to close a polygon!|r (currently " .. #p .. ")")
+                return
+            end
+            local ptsStr = {}
+            for i = 1, #p do
+                ptsStr[#ptsStr + 1] = string.format("{%.1f, %.1f}", p[i][1], p[i][2])
+            end
+            local label = VF._polyLabel or ((GetSubZoneText and GetSubZoneText() ~= "" and GetSubZoneText()) or (GetRealZoneText and GetRealZoneText()) or "pier")
+            local line = string.format('{ name = "%s", inst = %d, ordered = true, pts = { %s } },',
+                label, p[1][3], table.concat(ptsStr, ", "))
+            if VF.db then
+                VF.db.polyExport = VF.db.polyExport or {}
+                VF.db.polyExport[#VF.db.polyExport + 1] = line
+            end
+            VF._polyBuf = {}
+            VF._polyLabel = nil
+            VF:Print(string.format("|cff38D975Closed %d-point polygon!|r Use |cff66CCFF/vf poly show|r to copy.", #p))
+            ShowPolyExportWindow()
+        else
+            if arg ~= "" then VF._polyLabel = arg end
+            local ok, x, y, _, inst = pcall(UnitPosition, "player")
+            if not ok or type(x) ~= "number" or type(y) ~= "number" then
+                VF:Print("|cffF56565UnitPosition unavailable here.|r")
+                return
+            end
+            local rx = math.floor(x * 10 + 0.5) / 10
+            local ry = math.floor(y * 10 + 0.5) / 10
+            VF._polyBuf[#VF._polyBuf + 1] = { rx, ry, inst or 0 }
+            local n = #VF._polyBuf
+            VF:Print(string.format("Poly corner #%d recorded: (%.1f, %.1f) [inst %d] — type |cff66CCFF/vf poly close|r when done.", n, rx, ry, inst or 0))
+        end
+    else
+        VF:Print(VF.L["CMD_HELP"])
+    end
+end

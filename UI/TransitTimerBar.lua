@@ -1,0 +1,787 @@
+-- Voyager: Forever - UI/TransitTimerBar.lua
+-- Smooth draggable Ride & Platform Timer Bar with Deeprun Tram Track 1/2 Platform Status Pill.
+
+local _, VF = ...
+VF.TimerBar = {}
+local Bar = VF.TimerBar
+
+local barFrame = nil
+local extraBars = {}
+
+local function CreateSubBar(parent, idx)
+    if extraBars[idx] then return extraBars[idx] end
+    local sf = CreateFrame("Frame", nil, parent, "BackdropTemplate")
+    sf:SetSize(270, 40)
+    sf:SetPoint("TOP", parent, "TOP", 0, -((idx - 1) * 44))
+    sf:SetBackdrop({
+        bgFile   = "Interface\\Buttons\\WHITE8x8",
+        edgeFile = "Interface\\Buttons\\WHITE8x8",
+        edgeSize = 1,
+    })
+    sf:SetBackdropColor(0.06, 0.08, 0.12, 0.90)
+    sf:SetBackdropBorderColor(0.30, 0.72, 0.95, 0.80)
+
+    sf.title = sf:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+    sf.title:SetPoint("TOPLEFT", sf, "TOPLEFT", 8, -4)
+    sf.title:SetPoint("TOPRIGHT", sf, "TOPRIGHT", -8, -4)
+    sf.title:SetJustifyH("LEFT")
+    sf.title:SetWordWrap(false)
+
+    local sb = CreateFrame("StatusBar", nil, sf)
+    sb:SetPoint("BOTTOMLEFT", sf, "BOTTOMLEFT", 6, 5)
+    sb:SetPoint("BOTTOMRIGHT", sf, "BOTTOMRIGHT", -6, 5)
+    sb:SetHeight(15)
+    sb:SetStatusBarTexture("Interface\\TargetingFrame\\UI-StatusBar")
+    sb:SetMinMaxValues(0, 1)
+    sb:SetValue(0)
+    sf.bar = sb
+
+    local sbBg = sb:CreateTexture(nil, "BACKGROUND")
+    sbBg:SetAllPoints(sb)
+    sbBg:SetColorTexture(0.12, 0.15, 0.22, 0.85)
+
+    sf.caption = sb:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    sf.caption:SetPoint("CENTER", sb, "CENTER", 0, 0)
+
+    -- Smooth Fade-In / Fade-Out for stacked sub-bars when transitioning between main pier & branch
+    local fi = sf:CreateAnimationGroup()
+    local fia = fi:CreateAnimation("Alpha")
+    fia:SetFromAlpha(0); fia:SetToAlpha(1); fia:SetDuration(0.25); fia:SetSmoothing("OUT")
+    fi:SetScript("OnFinished", function() sf:SetAlpha(1) end)
+    sf.fadeInAnim = fi
+
+    local fo = sf:CreateAnimationGroup()
+    local foa = fo:CreateAnimation("Alpha")
+    foa:SetFromAlpha(1); foa:SetToAlpha(0); foa:SetDuration(0.25); foa:SetSmoothing("IN")
+    fo:SetScript("OnFinished", function() sf:Hide(); sf:SetAlpha(1) end)
+    sf.fadeOutAnim = fo
+
+    sf:Hide()
+    extraBars[idx] = sf
+    return sf
+end
+
+local function ApplyBarVisuals(targetFrame, info)
+    targetFrame.title:SetText(info.title or "")
+    targetFrame.caption:SetText(info.caption or "")
+
+    local frac = info.progress
+    if frac == nil then
+        local total = math.max(1, info.totalDuration or 60)
+        local rem = math.max(0, info.remainingSec or 0)
+        frac = math.max(0, math.min(1, 1.0 - (rem / total)))
+    end
+    targetFrame.bar:SetValue(frac)
+
+    if info.isUntimed then
+        targetFrame.bar:SetStatusBarColor(0.45, 0.50, 0.58, 0.75)
+        targetFrame:SetBackdropBorderColor(0.45, 0.50, 0.58, 0.75)
+    elseif info.isBoarding then
+        targetFrame.bar:SetStatusBarColor(0.22, 0.85, 0.46, 0.95)
+        targetFrame:SetBackdropBorderColor(0.22, 0.85, 0.46, 0.85)
+    elseif info.isRiding then
+        targetFrame.bar:SetStatusBarColor(0.24, 0.68, 0.96, 0.95)
+        targetFrame:SetBackdropBorderColor(0.30, 0.72, 0.95, 0.85)
+    else
+        targetFrame.bar:SetStatusBarColor(0.90, 0.72, 0.25, 0.95)
+        targetFrame:SetBackdropBorderColor(0.90, 0.72, 0.25, 0.85)
+    end
+end
+
+local function CreateBarFrame()
+    if barFrame then return barFrame end
+    local f = CreateFrame("Frame", "VoyagerForeverTimerBar", UIParent, "BackdropTemplate")
+    f:SetSize(270, 42)
+    f:SetFrameStrata("MEDIUM")
+    f:SetClampedToScreen(true)
+    f:SetMovable(true)
+    f:EnableMouse(true)
+    f:RegisterForDrag("LeftButton")
+    f:SetBackdrop({
+        bgFile   = "Interface\\Buttons\\WHITE8x8",
+        edgeFile = "Interface\\Buttons\\WHITE8x8",
+        edgeSize = 1,
+    })
+    f:SetBackdropColor(0.06, 0.08, 0.12, 0.90)
+    f:SetBackdropBorderColor(0.30, 0.72, 0.95, 0.80)
+
+    if VF.db and VF.db.barPos then
+        local p = VF.db.barPos
+        f:SetPoint(p.point or "TOP", UIParent, p.relPoint or "TOP", p.x or 0, p.y or -120)
+    else
+        f:SetPoint("TOP", UIParent, "TOP", 0, -120)
+    end
+
+    f:SetScript("OnDragStart", function(self) self:StartMoving() end)
+    f:SetScript("OnDragStop", function(self)
+        self:StopMovingOrSizing()
+        local pt, _, relPt, x, y = self:GetPoint()
+        if VF.db then VF.db.barPos = { point = pt, relPoint = relPt, x = x, y = y } end
+    end)
+
+    f.title = f:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+    f.title:SetPoint("TOPLEFT", f, "TOPLEFT", 8, -5)
+    f.title:SetPoint("TOPRIGHT", f, "TOPRIGHT", -8, -5)
+    f.title:SetJustifyH("LEFT")
+    f.title:SetWordWrap(false)
+
+    local sb = CreateFrame("StatusBar", nil, f)
+    sb:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", 6, 6)
+    sb:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -6, 6)
+    sb:SetHeight(16)
+    sb:SetStatusBarTexture("Interface\\TargetingFrame\\UI-StatusBar")
+    sb:SetMinMaxValues(0, 1)
+    sb:SetValue(0)
+    f.bar = sb
+
+    local sbBg = sb:CreateTexture(nil, "BACKGROUND")
+    sbBg:SetAllPoints(sb)
+    sbBg:SetColorTexture(0.12, 0.15, 0.22, 0.85)
+
+    f.caption = sb:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    f.caption:SetPoint("CENTER", sb, "CENTER", 0, 0)
+
+    -- Deeprun Tram Platform Status Pill attached directly below the bar
+    local pill = CreateFrame("Frame", nil, f, "BackdropTemplate")
+    pill:SetPoint("TOP", f, "BOTTOM", 0, -4)
+    pill:SetSize(270, 22)
+    pill:SetBackdrop({
+        bgFile   = "Interface\\Buttons\\WHITE8x8",
+        edgeFile = "Interface\\Buttons\\WHITE8x8",
+        edgeSize = 1,
+    })
+    pill:SetBackdropColor(0.06, 0.08, 0.12, 0.92)
+    pill.text = pill:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+    pill.text:SetPoint("CENTER", pill, "CENTER", 0, 0)
+    pill:Hide()
+    f.pill = pill
+
+    -- Smooth GPU-accelerated Fade-In & Fade-Out animations
+    local fadeIn = f:CreateAnimationGroup()
+    local fiAlpha = fadeIn:CreateAnimation("Alpha")
+    fiAlpha:SetFromAlpha(0)
+    fiAlpha:SetToAlpha(1)
+    fiAlpha:SetDuration(0.35)
+    fiAlpha:SetSmoothing("OUT")
+    fadeIn:SetScript("OnFinished", function() f:SetAlpha(1) end)
+    f.fadeInAnim = fadeIn
+
+    local fadeOut = f:CreateAnimationGroup()
+    local foAlpha = fadeOut:CreateAnimation("Alpha")
+    foAlpha:SetFromAlpha(1)
+    foAlpha:SetToAlpha(0)
+    foAlpha:SetDuration(0.35)
+    foAlpha:SetSmoothing("IN")
+    fadeOut:SetScript("OnFinished", function()
+        f:Hide()
+        f:SetAlpha(1)
+    end)
+    f.fadeOutAnim = fadeOut
+
+    f:Hide()
+    barFrame = f
+    return f
+end
+
+function Bar:UpdateMulti(items)
+    if VF.db and VF.db.settings and VF.db.settings.showTimerBar == false then return end
+    if not items or #items == 0 then return end
+    local f = CreateBarFrame()
+
+    -- Smoothly fade out any extra stacked bars no longer needed (e.g. stepping from Main Pier onto a Branch)
+    for idx, sf in pairs(extraBars) do
+        if idx > #items and sf:IsShown() then
+            if sf.fadeInAnim and sf.fadeInAnim:IsPlaying() then sf.fadeInAnim:Stop() end
+            if sf.fadeOutAnim and not sf.fadeOutAnim:IsPlaying() then
+                sf.fadeOutAnim:Play()
+            elseif not sf.fadeOutAnim then
+                sf:Hide()
+            end
+        end
+    end
+
+    -- Primary bar (item #1)
+    local first = items[1]
+    ApplyBarVisuals(f, first)
+
+    -- Extra stacked bars (items #2..N, e.g. Auberdine 3-boat pier!)
+    for i = 2, #items do
+        local sf = CreateSubBar(f, i)
+        ApplyBarVisuals(sf, items[i])
+        local wasHidden = (not sf:IsShown()) or (sf.fadeOutAnim and sf.fadeOutAnim:IsPlaying())
+        if sf.fadeOutAnim and sf.fadeOutAnim:IsPlaying() then sf.fadeOutAnim:Stop() end
+        if wasHidden then
+            sf:SetAlpha(0)
+            sf:Show()
+            if sf.fadeInAnim then sf.fadeInAnim:Play() else sf:SetAlpha(1) end
+        end
+    end
+
+    if #items == 1 and first.subPillText and first.subPillText ~= "" then
+        if first.subPillIsSwap then
+            f.pill:SetBackdropBorderColor(0.96, 0.30, 0.30, 0.85)
+            f.pill.text:SetText("|cffF56565" .. first.subPillText .. "|r")
+        else
+            f.pill:SetBackdropBorderColor(0.22, 0.85, 0.46, 0.80)
+            f.pill.text:SetText("|cff38D975" .. first.subPillText .. "|r")
+        end
+        f.pill:SetWidth(math.max(270, (f.pill.text:GetStringWidth() or 240) + 20))
+        f.pill:Show()
+    else
+        f.pill:Hide()
+    end
+
+    local wasHiddenOrFadingOut = (not f:IsShown()) or (f.fadeOutAnim and f.fadeOutAnim:IsPlaying())
+    if f.fadeOutAnim and f.fadeOutAnim:IsPlaying() then
+        f.fadeOutAnim:Stop()
+    end
+    if wasHiddenOrFadingOut then
+        f:SetAlpha(0)
+        f:Show()
+        if f.fadeInAnim then f.fadeInAnim:Play() else f:SetAlpha(1) end
+    elseif not f:IsShown() then
+        f:SetAlpha(1)
+        f:Show()
+    end
+end
+
+function Bar:Update(info)
+    if not info then return end
+    self:UpdateMulti({ info })
+end
+
+function Bar:Hide()
+    if not barFrame or not barFrame:IsShown() then return end
+    if barFrame.fadeOutAnim and barFrame.fadeOutAnim:IsPlaying() then return end
+    if barFrame.fadeInAnim and barFrame.fadeInAnim:IsPlaying() then
+        barFrame.fadeInAnim:Stop()
+    end
+    if barFrame.fadeOutAnim then
+        barFrame.fadeOutAnim:Play()
+    else
+        barFrame:Hide()
+    end
+end
+
+function Bar:ResetPosition()
+    if barFrame then
+        barFrame:ClearAllPoints()
+        barFrame:SetPoint("TOP", UIParent, "TOP", 0, -120)
+    end
+end
+
+-- ============================================================================
+-- Deeprun Tram (Instance 369) Minimap Track 1 / Track 2 Rail & Badge Overlay
+-- Track 1 (North, closer to exit): x = 4.6 | Track 2 (South): x = -45.4
+-- ============================================================================
+local tramMMFrame = nil
+local tramMMBadges = nil
+local MINIMAP_INDOOR_RADII = { [0] = 150, [1] = 120, [2] = 90, [3] = 60, [4] = 40, [5] = 25 }
+
+local function GetMinimapViewRadius()
+    if C_Minimap and C_Minimap.GetViewRadius then
+        local r = C_Minimap.GetViewRadius()
+        if r and r > 0 then return r end
+    end
+    local zoom = (Minimap and Minimap.GetZoom and Minimap:GetZoom()) or 0
+    return MINIMAP_INDOOR_RADII[zoom] or 90
+end
+
+local function ClipSegmentToCircle(x1, y1, x2, y2, r2)
+    local dx, dy = x2 - x1, y2 - y1
+    local a = dx * dx + dy * dy
+    if a < 1e-6 then
+        if (x1 * x1 + y1 * y1) <= r2 then return x1, y1, x2, y2 end
+        return nil
+    end
+    local b = 2 * (x1 * dx + y1 * dy)
+    local c = (x1 * x1 + y1 * y1) - r2
+    local disc = b * b - 4 * a * c
+    if disc < 0 then return nil end
+    local sq = math.sqrt(disc)
+    local t1 = math.max(0, (-b - sq) / (2 * a))
+    local t2 = math.min(1, (-b + sq) / (2 * a))
+    if t1 >= t2 then return nil end
+    return x1 + t1 * dx, y1 + t1 * dy, x1 + t2 * dx, y1 + t2 * dy
+end
+
+local function CreateTramBadge(parent, numText)
+    local b = CreateFrame("Frame", nil, parent)
+    b:SetSize(18, 18)
+    b:EnableMouse(false)
+
+    local ring = b:CreateTexture(nil, "ARTWORK")
+    ring:SetAllPoints()
+    ring:SetTexture("Interface\\CHARACTERFRAME\\TempPortraitAlphaMask")
+    ring:SetVertexColor(0.22, 0.96, 0.50, 0.95)
+    b.bg = ring
+
+    local fill = b:CreateTexture(nil, "ARTWORK", nil, 1)
+    fill:SetPoint("TOPLEFT", 2, -2)
+    fill:SetPoint("BOTTOMRIGHT", -2, 2)
+    fill:SetTexture("Interface\\CHARACTERFRAME\\TempPortraitAlphaMask")
+    fill:SetVertexColor(0.05, 0.08, 0.14, 0.95)
+
+    local txt = b:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    txt:SetPoint("CENTER", b, "CENTER", 0, 0)
+    txt:SetText(numText)
+    b.txt = txt
+    b:Hide()
+    return b
+end
+
+local function CreateTramLine(parent)
+    local out = parent:CreateLine(nil, "ARTWORK", nil, -1)
+    out:SetTexture("Interface\\Buttons\\WHITE8x8")
+    out:SetThickness(5.0)
+    out:SetVertexColor(0.04, 0.06, 0.10, 0.85)
+    out:Hide()
+
+    local line = parent:CreateLine(nil, "ARTWORK", nil, 0)
+    line:SetTexture("Interface\\Buttons\\WHITE8x8")
+    line:SetThickness(2.6)
+    line:Hide()
+    return out, line
+end
+
+local function EnsureTramMinimapOverlay()
+    if tramMMFrame or not Minimap then return end
+    tramMMFrame = CreateFrame("Frame", nil, Minimap)
+    tramMMFrame:SetAllPoints(Minimap)
+    tramMMFrame:SetFrameLevel((Minimap:GetFrameLevel() or 5) + 8)
+    tramMMFrame:EnableMouse(false)
+    tramMMFrame:Hide()
+
+    local out1, line1 = CreateTramLine(tramMMFrame)
+    local out2, line2 = CreateTramLine(tramMMFrame)
+    tramMMBadges = {
+        t1 = CreateTramBadge(tramMMFrame, "1"),
+        t2 = CreateTramBadge(tramMMFrame, "2"),
+        out1 = out1, line1 = line1,
+        out2 = out2, line2 = line2,
+    }
+
+    local elapsedAcc = 0
+    tramMMFrame:SetScript("OnUpdate", function(self, elapsed)
+        elapsedAcc = elapsedAcc + elapsed
+        if elapsedAcc < 0.08 then return end
+        elapsedAcc = 0
+
+        if VF.db and VF.db.settings and VF.db.settings.showTramMinimapTracks == false then
+            tramMMBadges.t1:Hide(); tramMMBadges.t2:Hide()
+            tramMMBadges.out1:Hide(); tramMMBadges.line1:Hide()
+            tramMMBadges.out2:Hide(); tramMMBadges.line2:Hide()
+            return
+        end
+        if not UnitPosition then self:Hide(); return end
+        local ok, px, py, _, inst = pcall(UnitPosition, "player")
+        if not ok or inst ~= 369 or type(px) ~= "number" or type(py) ~= "number" then
+            tramMMBadges.t1:Hide(); tramMMBadges.t2:Hide()
+            tramMMBadges.out1:Hide(); tramMMBadges.line1:Hide()
+            tramMMBadges.out2:Hide(); tramMMBadges.line2:Hide()
+            self:Hide()
+            return
+        end
+
+        local isSW = (py >= 1250)
+        local platY = isSW and 2500.0 or 22.0
+        local railY1 = isSW and 2435.0 or -15.0
+        local railY2 = isSW and 2530.0 or 78.0
+        local mmRadius = (Minimap:GetWidth() or 140) * 0.5
+        local viewRadius = GetMinimapViewRadius()
+        if viewRadius <= 0 then return end
+        local scale = mmRadius / viewRadius
+        local clipR2 = (mmRadius - 4) * (mmRadius - 4)
+        local maxR2 = (mmRadius - 10) * (mmRadius - 10)
+
+        local isRotating = GetCVar and GetCVar("rotateMinimap") == "1"
+        local facing = (isRotating and GetPlayerFacing and GetPlayerFacing()) or 0
+        local cosF = isRotating and math.cos(facing) or 1
+        local sinF = isRotating and math.sin(facing) or 0
+
+        local function ToMM(wx, wy)
+            local sx = (py - wy) * scale
+            local sy = (wx - px) * scale
+            if isRotating then
+                return sx * cosF + sy * sinF, -sx * sinF + sy * cosF
+            end
+            return sx, sy
+        end
+
+        local nextRouteId = nil
+        if VF.Transit and VF.Transit.GetNextArrival then
+            local _, _, isTimed, _, bestRouteId = VF.Transit:GetNextArrival("tram-stormwind-ironforge", isSW and "a" or "b")
+            if isTimed then nextRouteId = bestRouteId end
+        end
+
+        local tracks = {
+            { badge = tramMMBadges.t1, out = tramMMBadges.out1, line = tramMMBadges.line1, wx = 4.6,   id = "tram-176080" },
+            { badge = tramMMBadges.t2, out = tramMMBadges.out2, line = tramMMBadges.line2, wx = -45.4, id = "tram-176082" },
+        }
+        for _, t in ipairs(tracks) do
+            local r, g, b
+            if nextRouteId == nil then
+                r, g, b = 0.35, 0.78, 0.96
+            elseif nextRouteId == t.id then
+                r, g, b = 0.22, 0.96, 0.50 -- Bright emerald green: arriving next / boarding
+            else
+                r, g, b = 0.96, 0.26, 0.26 -- Vivid red: other track
+            end
+
+            local ax, ay = ToMM(t.wx, railY1)
+            local bx, by = ToMM(t.wx, railY2)
+            local x1, y1, x2, y2 = ClipSegmentToCircle(ax, ay, bx, by, clipR2)
+            if x1 then
+                t.out:SetStartPoint("CENTER", Minimap, x1, y1)
+                t.out:SetEndPoint("CENTER", Minimap, x2, y2)
+                t.out:Show()
+                t.line:SetVertexColor(r, g, b, 0.92)
+                t.line:SetStartPoint("CENTER", Minimap, x1, y1)
+                t.line:SetEndPoint("CENTER", Minimap, x2, y2)
+                t.line:Show()
+            else
+                t.out:Hide()
+                t.line:Hide()
+            end
+
+            local sx, sy = ToMM(t.wx, platY)
+            if (sx * sx + sy * sy) <= maxR2 then
+                t.badge:ClearAllPoints()
+                t.badge:SetPoint("CENTER", Minimap, "CENTER", sx, sy)
+                t.badge.bg:SetVertexColor(r, g, b, 1.0)
+                t.badge.txt:SetTextColor(r, g, b)
+                t.badge:Show()
+            else
+                t.badge:Hide()
+            end
+        end
+    end)
+end
+
+local function CheckTramMinimapZone()
+    C_Timer.After(0.5, function()
+        if not UnitPosition then return end
+        local ok, _, _, _, inst = pcall(UnitPosition, "player")
+        if ok and inst == 369 then
+            EnsureTramMinimapOverlay()
+            if tramMMFrame then tramMMFrame:Show() end
+        elseif tramMMFrame then
+            tramMMFrame:Hide()
+        end
+    end)
+end
+
+VF:RegisterGameEvent("PLAYER_ENTERING_WORLD", CheckTramMinimapZone)
+VF:RegisterGameEvent("ZONE_CHANGED_NEW_AREA", CheckTramMinimapZone)
+
+-- ============================================================================
+-- Multi-Hub Numbered Pier Minimap Badges (Auberdine 1/2/3 & Menethil 1/2)
+-- ============================================================================
+local HUB_PIER_GROUPS = {
+    {
+        inst = 1, cx = 6500, cy = 800, radius = 500,
+        piers = {
+            { num = "1", wx = 6406.2, wy = 823.1, serviceId = "boat-auberdine-menethil",  side = "a", label = "Menethil Harbor (-> Southshore)" },
+            { num = "2", wx = 6548.3, wy = 942.2, serviceId = "boat-stormwind-auberdine", side = "b", label = "Stormwind Harbor" },
+            { num = "3", wx = 6594.4, wy = 759.8, serviceId = "boat-auberdine-ruttheran", side = "a", label = "Rut'theran Village" },
+        },
+    },
+    {
+        inst = 0, cx = -3810, cy = -640, radius = 500,
+        piers = {
+            { num = "1", wx = -3709.5, wy = -575.1, serviceId = "boat-menethil-southshore", side = "a", label = "Southshore (-> Auberdine)" },
+            { num = "2", wx = -3905.2, wy = -585.8, serviceId = "boat-menethil-theramore",  side = "a", label = "Theramore" },
+        },
+    },
+    {
+        inst = 1, cx = 1344, cy = -4650, radius = 350,
+        piers = {
+            { num = "1", wx = 1331.0, wy = -4649.6, serviceId = "zeppelin-orgrimmar-undercity", side = "a", label = "Undercity", kind = "zeppelin" },
+            { num = "2", wx = 1354.0, wy = -4642.7, serviceId = "zeppelin-orgrimmar-gromgol",   side = "a", label = "Grom'gol",  kind = "zeppelin" },
+        },
+    },
+    {
+        inst = 0, cx = 2060, cy = 265, radius = 350,
+        piers = {
+            { num = "1", wx = 2064.0, wy = 288.6, serviceId = "zeppelin-orgrimmar-undercity", side = "b", label = "Orgrimmar", kind = "zeppelin" },
+            { num = "2", wx = 2054.7, wy = 241.6, serviceId = "zeppelin-undercity-gromgol",   side = "a", label = "Grom'gol",  kind = "zeppelin" },
+        },
+    },
+    {
+        inst = 0, cx = -12430, cy = 212, radius = 350,
+        piers = {
+            { num = "1", wx = -12441.2, wy = 215.2, serviceId = "zeppelin-orgrimmar-gromgol", side = "b", label = "Orgrimmar", kind = "zeppelin" },
+            { num = "2", wx = -12417.8, wy = 208.2, serviceId = "zeppelin-undercity-gromgol", side = "b", label = "Undercity", kind = "zeppelin" },
+        },
+    },
+}
+local hubMMFrame = nil
+local hubBadges = nil
+local hoveredHubBadge = nil
+local hoveredHubPier = nil
+local hubTooltipTicker = nil
+
+local function RefreshHubBadgeTooltip()
+    if not hoveredHubBadge or not hoveredHubPier or not GameTooltip:IsOwned(hoveredHubBadge) then
+        hoveredHubBadge, hoveredHubPier = nil, nil
+        return
+    end
+    local L = VF.L
+    local p = hoveredHubPier
+    GameTooltip:ClearLines()
+    local kindLbl = (p.kind == "zeppelin") and L["KIND_ZEPPELIN"] or L["KIND_BOAT"]
+    GameTooltip:AddLine(string.format("|cffE5B842[%s]|r |cffFFFFFF%s -> %s|r", p.num, kindLbl, p.label))
+    if VF.Transit and VF.Transit.GetNextArrival then
+        local arrSec, depSec, isTimed = VF.Transit:GetNextArrival(p.serviceId, p.side)
+        if isTimed and arrSec ~= nil then
+            if arrSec == 0 then
+                GameTooltip:AddLine("|cff38D975" .. string.format(L["BOARDING_FMT"], VF:FormatTime(depSec or 0)) .. "|r")
+            else
+                GameTooltip:AddLine("|cff66CCFF" .. string.format(L["ARRIVES_DEPARTS_FMT"], VF:FormatTime(arrSec), VF:FormatTime(depSec or arrSec)) .. "|r")
+            end
+        else
+            GameTooltip:AddLine("|cff8892A0" .. L["NO_DATA"] .. "|r")
+        end
+    end
+    GameTooltip:Show()
+end
+
+local function EnsureHubMinimapOverlay()
+    if hubMMFrame or not Minimap then return end
+    hubMMFrame = CreateFrame("Frame", nil, Minimap)
+    hubMMFrame:SetAllPoints(Minimap)
+    hubMMFrame:SetFrameLevel((Minimap:GetFrameLevel() or 5) + 8)
+    hubMMFrame:EnableMouse(false)
+    hubBadges = {}
+    for i = 1, 4 do
+        local b = CreateTramBadge(hubMMFrame, tostring(i))
+        b:EnableMouse(true)
+        b:SetScript("OnEnter", function(self)
+            if not self._pierData then return end
+            GameTooltip:SetOwner(self, "ANCHOR_LEFT")
+            hoveredHubBadge = self
+            hoveredHubPier = self._pierData
+            RefreshHubBadgeTooltip()
+            if not hubTooltipTicker and C_Timer and C_Timer.NewTicker then
+                hubTooltipTicker = C_Timer.NewTicker(1.0, RefreshHubBadgeTooltip)
+            end
+        end)
+        b:SetScript("OnLeave", function(self)
+            if hoveredHubBadge == self then
+                hoveredHubBadge, hoveredHubPier = nil, nil
+            end
+            GameTooltip:Hide()
+        end)
+        hubBadges[i] = b
+    end
+
+    local acc = 0
+    hubMMFrame:SetScript("OnUpdate", function(_, elapsed)
+        acc = acc + elapsed
+        if acc < 0.12 then return end
+        acc = 0
+
+        if VF.db and VF.db.settings and VF.db.settings.showTramMinimapTracks == false then
+            for i = 1, #hubBadges do hubBadges[i]:Hide() end
+            return
+        end
+        if not UnitPosition then return end
+        local ok, px, py, _, inst = pcall(UnitPosition, "player")
+        if not ok or type(px) ~= "number" or type(py) ~= "number" then
+            for i = 1, #hubBadges do hubBadges[i]:Hide() end
+            return
+        end
+
+        local activeGroup = nil
+        for _, grp in ipairs(HUB_PIER_GROUPS) do
+            if grp.inst == inst then
+                local dcx, dcy = px - grp.cx, py - grp.cy
+                if (dcx * dcx + dcy * dcy) <= (grp.radius * grp.radius) then
+                    activeGroup = grp
+                    break
+                end
+            end
+        end
+        if not activeGroup then
+            for i = 1, #hubBadges do hubBadges[i]:Hide() end
+            return
+        end
+
+        local mmRadius = (Minimap:GetWidth() or 140) * 0.5
+        local viewRadius = GetMinimapViewRadius()
+        if viewRadius <= 0 then return end
+        local scale = mmRadius / viewRadius
+        local maxR2 = (mmRadius - 8) * (mmRadius - 8)
+        local isRotating = GetCVar and GetCVar("rotateMinimap") == "1"
+        local facing = (isRotating and GetPlayerFacing and GetPlayerFacing()) or 0
+        local cosF = isRotating and math.cos(facing) or 1
+        local sinF = isRotating and math.sin(facing) or 0
+
+        for i = 1, #hubBadges do
+            local p = activeGroup.piers[i]
+            local badge = hubBadges[i]
+            if p then
+                local sx = (py - p.wy) * scale
+                local sy = (p.wx - px) * scale
+                if isRotating then
+                    sx, sy = sx * cosF + sy * sinF, -sx * sinF + sy * cosF
+                end
+                if (sx * sx + sy * sy) <= maxR2 then
+                    local r, g, b = 0.90, 0.72, 0.25
+                    if VF.Transit and VF.Transit.GetNextArrival then
+                        local arrSec, _, isTimed = VF.Transit:GetNextArrival(p.serviceId, p.side)
+                        if isTimed then
+                            if arrSec == 0 then r, g, b = 0.22, 0.96, 0.50
+                            else r, g, b = 0.35, 0.80, 1.00 end
+                        end
+                    end
+                    badge._pierData = p
+                    badge.txt:SetText(p.num)
+                    badge:ClearAllPoints()
+                    badge:SetPoint("CENTER", Minimap, "CENTER", sx, sy)
+                    badge.bg:SetVertexColor(r, g, b, 1.0)
+                    badge.txt:SetTextColor(r, g, b)
+                    badge:Show()
+                else
+                    badge:Hide()
+                end
+            else
+                badge:Hide()
+            end
+        end
+    end)
+end
+
+VF:RegisterGameEvent("PLAYER_LOGIN", function()
+    EnsureHubMinimapOverlay()
+end)
+
+-- ============================================================================
+-- TEMPORARY DEV TOOL: Live /vf poly Minimap Preview (remove with /vf poly)
+-- ============================================================================
+local polyMMFrame = nil
+local polyMMLines = {}
+local polyMMDots = {}
+
+local function GetPolyMMLine(idx)
+    if polyMMLines[idx] then return polyMMLines[idx] end
+    local l = polyMMFrame:CreateLine(nil, "OVERLAY")
+    l:SetTexture("Interface\\Buttons\\WHITE8x8")
+    l:SetThickness(2.2)
+    l:Hide()
+    polyMMLines[idx] = l
+    return l
+end
+
+local function GetPolyMMDot(idx)
+    if polyMMDots[idx] then return polyMMDots[idx] end
+    local d = CreateFrame("Frame", nil, polyMMFrame)
+    d:SetSize(13, 13)
+    d:EnableMouse(false)
+    local bg = d:CreateTexture(nil, "ARTWORK")
+    bg:SetAllPoints()
+    bg:SetTexture("Interface\\CHARACTERFRAME\\TempPortraitAlphaMask")
+    bg:SetVertexColor(0.22, 0.96, 0.50, 0.95)
+    local txt = d:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    txt:SetPoint("CENTER", 0, 0)
+    txt:SetText(tostring(idx))
+    d.txt = txt
+    d:Hide()
+    polyMMDots[idx] = d
+    return d
+end
+
+local function EnsurePolyMinimapPreview()
+    if polyMMFrame or not Minimap then return end
+    polyMMFrame = CreateFrame("Frame", nil, Minimap)
+    polyMMFrame:SetAllPoints(Minimap)
+    polyMMFrame:SetFrameLevel((Minimap:GetFrameLevel() or 5) + 12)
+    polyMMFrame:EnableMouse(false)
+
+    local acc = 0
+    polyMMFrame:SetScript("OnUpdate", function(_, elapsed)
+        acc = acc + elapsed
+        if acc < 0.08 then return end
+        acc = 0
+
+        local buf = VF._polyBuf
+        if not buf or #buf == 0 then
+            for i = 1, #polyMMLines do polyMMLines[i]:Hide() end
+            for i = 1, #polyMMDots do polyMMDots[i]:Hide() end
+            return
+        end
+        if not UnitPosition then return end
+        local ok, px, py, _, inst = pcall(UnitPosition, "player")
+        if not ok or type(px) ~= "number" or type(py) ~= "number" or buf[1][3] ~= inst then
+            for i = 1, #polyMMLines do polyMMLines[i]:Hide() end
+            for i = 1, #polyMMDots do polyMMDots[i]:Hide() end
+            return
+        end
+
+        local mmRadius = (Minimap:GetWidth() or 140) * 0.5
+        local viewRadius = GetMinimapViewRadius()
+        if viewRadius <= 0 then return end
+        local scale = mmRadius / viewRadius
+        local clipR2 = (mmRadius - 3) * (mmRadius - 3)
+        local maxR2 = (mmRadius - 6) * (mmRadius - 6)
+        local isRotating = GetCVar and GetCVar("rotateMinimap") == "1"
+        local facing = (isRotating and GetPlayerFacing and GetPlayerFacing()) or 0
+        local cosF = isRotating and math.cos(facing) or 1
+        local sinF = isRotating and math.sin(facing) or 0
+
+        local function ToMM(wx, wy)
+            local sx = (py - wy) * scale
+            local sy = (wx - px) * scale
+            if isRotating then
+                return sx * cosF + sy * sinF, -sx * sinF + sy * cosF
+            end
+            return sx, sy
+        end
+
+        local n = #buf
+        local mmPts = {}
+        for i = 1, n do
+            local sx, sy = ToMM(buf[i][1], buf[i][2])
+            mmPts[i] = { sx, sy }
+            local dot = GetPolyMMDot(i)
+            if (sx * sx + sy * sy) <= maxR2 then
+                dot:ClearAllPoints()
+                dot:SetPoint("CENTER", Minimap, "CENTER", sx, sy)
+                dot:Show()
+            else
+                dot:Hide()
+            end
+        end
+        for i = n + 1, #polyMMDots do polyMMDots[i]:Hide() end
+
+        local lineIdx = 0
+        for i = 1, n - 1 do
+            local x1, y1, x2, y2 = ClipSegmentToCircle(mmPts[i][1], mmPts[i][2], mmPts[i + 1][1], mmPts[i + 1][2], clipR2)
+            if x1 then
+                lineIdx = lineIdx + 1
+                local l = GetPolyMMLine(lineIdx)
+                l:SetVertexColor(0.22, 0.96, 0.50, 0.95) -- Neon green perimeter edge
+                l:SetStartPoint("CENTER", Minimap, x1, y1)
+                l:SetEndPoint("CENTER", Minimap, x2, y2)
+                l:Show()
+            end
+        end
+        -- Preview closing edge (last -> first) in cyan when >= 3 points
+        if n >= 3 then
+            local x1, y1, x2, y2 = ClipSegmentToCircle(mmPts[n][1], mmPts[n][2], mmPts[1][1], mmPts[1][2], clipR2)
+            if x1 then
+                lineIdx = lineIdx + 1
+                local l = GetPolyMMLine(lineIdx)
+                l:SetVertexColor(0.35, 0.82, 1.00, 0.65) -- Cyan closing preview
+                l:SetStartPoint("CENTER", Minimap, x1, y1)
+                l:SetEndPoint("CENTER", Minimap, x2, y2)
+                l:Show()
+            end
+        end
+        for i = lineIdx + 1, #polyMMLines do polyMMLines[i]:Hide() end
+    end)
+end
+
+VF:RegisterGameEvent("PLAYER_LOGIN", function()
+    EnsurePolyMinimapPreview()
+end)
