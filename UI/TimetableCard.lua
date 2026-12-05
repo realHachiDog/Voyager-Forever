@@ -501,25 +501,57 @@ end
 
 -- ============================================================================
 -- Compact Settings Panel (Ctrl+Click on Map/Minimap button or /vf settings)
+-- + Native Blizzard Settings -> AddOns ("Kiegészítők") Canvas Panel
 -- ============================================================================
 VF.Settings = {}
-local Settings = VF.Settings
+local VFSettings = VF.Settings
 local settingsFrame = nil
 local settingsChecks = {}
+local blizzSettingsChecks = {}
 
 local SETTING_DEFS = {
     { key = "showTimerBar",          labelKey = "SET_TIMER_BAR",      onChange = function(v) if not v and VF.TimerBar then VF.TimerBar:Hide() end end },
+    { key = "showFlightTimer",       labelKey = "SET_FLIGHT_TIMER",   onChange = function(v) if not v and VF.TimerBar and UnitOnTaxi and UnitOnTaxi("player") then VF.TimerBar:Hide() end end },
     { key = "showTramMinimapTracks", labelKey = "SET_TRAM_MINIMAP" },
     { key = "showWorldMapPins",      labelKey = "SET_WORLD_MAP_PINS", onChange = function() if VF.WorldMapPins then VF.WorldMapPins:Refresh() end end },
     { key = "showWorldMapButton",    labelKey = "SET_WORLD_MAP_BTN",  onChange = function() if VF.WorldMapPins and VF.WorldMapPins.RefreshButton then VF.WorldMapPins.RefreshButton() end end },
     { key = "showMinimapButton",     labelKey = "SET_MINIMAP_BTN",    onChange = function(v) if minimapBtn then if v then minimapBtn:Show() else minimapBtn:Hide() end end end },
 }
 
+local function SyncAllSettingCheckboxes()
+    local s = (VF.db and VF.db.settings) or {}
+    for _, def in ipairs(SETTING_DEFS) do
+        local val = (s[def.key] ~= false)
+        if settingsChecks[def.key] then
+            settingsChecks[def.key]:SetChecked(val)
+        end
+        if blizzSettingsChecks[def.key] then
+            blizzSettingsChecks[def.key]:SetChecked(val)
+        end
+    end
+end
+
+local function ApplySettingToggle(def, checked)
+    if VF.db and VF.db.settings then
+        VF.db.settings[def.key] = checked
+    end
+    SyncAllSettingCheckboxes()
+    if def.onChange then def.onChange(checked) end
+end
+
+local function ResetAllPositions()
+    if VF.db then VF.db.cardPos = nil; VF.db.barPos = nil; VF.db.minimapAngle = 210 end
+    Card:ResetPosition()
+    if VF.TimerBar and VF.TimerBar.ResetPosition then VF.TimerBar:ResetPosition() end
+    UpdateMinimapBtnPos()
+    VF:Print(VF.L["CMD_RESET_DONE"])
+end
+
 local function CreateSettingsFrame()
     if settingsFrame then return settingsFrame end
     local L = VF.L
     local f = CreateFrame("Frame", "VoyagerForeverSettingsFrame", UIParent, "BackdropTemplate")
-    f:SetSize(310, 238)
+    f:SetSize(320, 268)
     f:SetPoint("CENTER", UIParent, "CENTER", 0, 40)
     f:SetFrameStrata("DIALOG")
     f:SetClampedToScreen(true)
@@ -563,11 +595,7 @@ local function CreateSettingsFrame()
         lbl:SetPoint("LEFT", cb, "RIGHT", 4, 0)
         lbl:SetText(L[def.labelKey])
         cb:SetScript("OnClick", function(self)
-            local checked = self:GetChecked() and true or false
-            if VF.db and VF.db.settings then
-                VF.db.settings[def.key] = checked
-            end
-            if def.onChange then def.onChange(checked) end
+            ApplySettingToggle(def, self:GetChecked() and true or false)
         end)
         settingsChecks[def.key] = cb
         y = y - 30
@@ -586,33 +614,81 @@ local function CreateSettingsFrame()
     local rTxt = resetBtn:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     rTxt:SetPoint("CENTER")
     rTxt:SetText(L["SET_RESET_POS"])
-    resetBtn:SetScript("OnClick", function()
-        if VF.db then VF.db.cardPos = nil; VF.db.barPos = nil; VF.db.minimapAngle = 210 end
-        Card:ResetPosition()
-        if VF.TimerBar and VF.TimerBar.ResetPosition then VF.TimerBar:ResetPosition() end
-        UpdateMinimapBtnPos()
-        VF:Print(L["CMD_RESET_DONE"])
-    end)
+    resetBtn:SetScript("OnClick", ResetAllPositions)
 
     f:Hide()
     settingsFrame = f
     return f
 end
 
-function Settings:Toggle()
+local function RegisterBlizzardSettingsPanel()
+    if VFSettings._blizzRegistered then return end
+    VFSettings._blizzRegistered = true
+
+    local L = VF.L
+    local panel = CreateFrame("Frame", "VoyagerForeverBlizzOptionsPanel")
+    panel.name = L["ADDON_TITLE"]
+
+    local title = panel:CreateFontString(nil, "ARTWORK", "GameFontNormalLarge")
+    title:SetPoint("TOPLEFT", 16, -16)
+    title:SetText("|cffE5B842" .. L["ADDON_TITLE"] .. "|r  |cff94A3B8v" .. (VF.VERSION or "1.0.0") .. "|r")
+
+    local sub = panel:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
+    sub:SetPoint("TOPLEFT", title, "BOTTOMLEFT", 0, -6)
+    sub:SetText("|cffA0AEC0" .. L["SETTINGS_TITLE"] .. "|r")
+
+    local div = panel:CreateTexture(nil, "ARTWORK")
+    div:SetHeight(1)
+    div:SetPoint("TOPLEFT", panel, "TOPLEFT", 16, -56)
+    div:SetPoint("TOPRIGHT", panel, "TOPRIGHT", -16, -56)
+    div:SetColorTexture(0.85, 0.68, 0.25, 0.35)
+
+    local y = -72
+    for _, def in ipairs(SETTING_DEFS) do
+        local cb = CreateFrame("CheckButton", nil, panel, "UICheckButtonTemplate")
+        cb:SetSize(26, 26)
+        cb:SetPoint("TOPLEFT", panel, "TOPLEFT", 16, y)
+        local lbl = panel:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
+        lbl:SetPoint("LEFT", cb, "RIGHT", 6, 0)
+        lbl:SetText(L[def.labelKey])
+        cb:SetScript("OnClick", function(self)
+            ApplySettingToggle(def, self:GetChecked() and true or false)
+        end)
+        blizzSettingsChecks[def.key] = cb
+        y = y - 34
+    end
+
+    local resetBtn = CreateFrame("Button", nil, panel, "UIPanelButtonTemplate")
+    resetBtn:SetSize(220, 26)
+    resetBtn:SetPoint("TOPLEFT", panel, "TOPLEFT", 18, y - 14)
+    resetBtn:SetText(L["SET_RESET_POS"])
+    resetBtn:SetScript("OnClick", ResetAllPositions)
+
+    panel:SetScript("OnShow", function()
+        SyncAllSettingCheckboxes()
+    end)
+
+    if _G.Settings and _G.Settings.RegisterCanvasLayoutCategory and _G.Settings.RegisterAddOnCategory then
+        local category = _G.Settings.RegisterCanvasLayoutCategory(panel, L["ADDON_TITLE"])
+        category.ID = "VoyagerForever"
+        _G.Settings.RegisterAddOnCategory(category)
+        VFSettings.blizzCategoryID = category:GetID()
+    elseif _G.InterfaceOptions_AddCategory then
+        _G.InterfaceOptions_AddCategory(panel)
+    end
+end
+
+function VFSettings:Toggle()
     local f = CreateSettingsFrame()
     if f:IsShown() then
         f:Hide()
         return
     end
-    local s = (VF.db and VF.db.settings) or {}
-    for _, def in ipairs(SETTING_DEFS) do
-        local cb = settingsChecks[def.key]
-        if cb then cb:SetChecked(s[def.key] ~= false) end
-    end
+    SyncAllSettingCheckboxes()
     f:Show()
 end
 
 VF:RegisterGameEvent("PLAYER_LOGIN", function()
     CreateMinimapButton()
+    RegisterBlizzardSettingsPanel()
 end)

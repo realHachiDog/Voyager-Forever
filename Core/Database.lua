@@ -15,8 +15,10 @@ function Database:Init()
     db.sightings = db.sightings or {}
     db.gossipSeen = db.gossipSeen or {}
     db.driftSamples = db.driftSamples or {}
+    db.flightTimes = db.flightTimes or {}
     db.settings = db.settings or {}
     if db.settings.showTimerBar == nil then db.settings.showTimerBar = true end
+    if db.settings.showFlightTimer == nil then db.settings.showFlightTimer = true end
     if db.settings.showWorldMapPins == nil then db.settings.showWorldMapPins = true end
     if db.settings.showTimetableOnLogin == nil then db.settings.showTimetableOnLogin = false end
     if db.settings.debug == nil then db.settings.debug = false end
