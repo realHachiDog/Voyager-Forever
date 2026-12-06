@@ -1811,6 +1811,188 @@ local function CreateOnboardingFrame()
         f.fadeOutAnim:Play()
     end)
 
+    -- GPU-Accelerated Winter Snowfall & 1px Snowdrift above Onboarding Wizard (Dec - Jan)
+    do
+        local STRIP_H = 92
+        local OB_W = 640
+        local FLAKE_COUNT = 36
+        local SIDE_COUNT = 12
+        local SNOW_COLORS = {
+            { 0.92, 0.97, 1.00, 0.84 },
+            { 0.72, 0.88, 1.00, 0.70 },
+            { 1.00, 1.00, 1.00, 0.80 },
+        }
+
+        local obStrip = CreateFrame("Frame", nil, f)
+        obStrip:SetPoint("BOTTOMLEFT", f, "TOPLEFT", 1, -1)
+        obStrip:SetPoint("BOTTOMRIGHT", f, "TOPRIGHT", -1, -1)
+        obStrip:SetHeight(STRIP_H)
+        obStrip:SetClipsChildren(true)
+        obStrip:EnableMouse(false)
+
+        local obSideL = CreateFrame("Frame", nil, f)
+        obSideL:SetPoint("TOPRIGHT", f, "TOPLEFT", 2, STRIP_H)
+        obSideL:SetSize(52, STRIP_H + 200)
+        obSideL:SetClipsChildren(true)
+        obSideL:EnableMouse(false)
+
+        local obSideR = CreateFrame("Frame", nil, f)
+        obSideR:SetPoint("TOPLEFT", f, "TOPRIGHT", -2, STRIP_H)
+        obSideR:SetSize(52, STRIP_H + 200)
+        obSideR:SetClipsChildren(true)
+        obSideR:EnableMouse(false)
+
+        local obDrift = CreateFrame("Frame", nil, obStrip)
+        obDrift:SetPoint("BOTTOMLEFT", obStrip, "BOTTOMLEFT", 0, 0)
+        obDrift:SetPoint("BOTTOMRIGHT", obStrip, "BOTTOMRIGHT", 0, 0)
+        obDrift:SetHeight(16)
+        obDrift:SetClipsChildren(true)
+        obDrift:EnableMouse(false)
+
+        local obCols, obHeights = {}, {}
+        local obBinCount = OB_W - 2
+        local obFlakes, obSides = {}, {}
+
+        local function IsObWinter()
+            if VF.db and VF.db.settings and VF.db.settings.showSeasonalEffects == false then return false end
+            if VF._debugSeasonOverride == "off" then return false end
+            if VF._debugSeasonOverride == "winter" then return true end
+            if not date then return false end
+            local t = date("*t")
+            return t and (t.month == 12 or t.month == 1)
+        end
+
+        local function GetObCap(b)
+            local edgeDist = math.min(b - 1, obBinCount - b)
+            local taper = (edgeDist < 24) and math.sin((edgeDist / 24) * (math.pi * 0.5)) or 1.0
+            return (8.5 + math.sin(b * 0.045) * 2.0 + math.cos(b * 0.022) * 1.3) * taper
+        end
+
+        local function UpdateObCol(idx)
+            local col = obCols[idx]
+            if not col then return end
+            local h = obHeights[idx] or 0
+            if h <= 0.15 then col:Hide(); return end
+            col:SetHeight(h)
+            col:SetVertexColor(0.93, 0.97, 1.00, math.min(0.95, 0.55 + (h / 10.0) * 0.40))
+            col:Show()
+        end
+
+        local function DepositObSnow(landX)
+            if not obDrift:IsShown() then return end
+            local idx = math.max(1, math.min(obBinCount, math.floor((landX / obBinCount) * obBinCount) + 1))
+            local radius = 24
+            for offset = -radius, radius do
+                local b = idx + offset
+                if b >= 1 and b <= obBinCount then
+                    local t = offset / radius
+                    local nh = math.min(GetObCap(b), (obHeights[b] or 0) + 0.52 * math.exp(-3.2 * t * t))
+                    if nh ~= obHeights[b] then obHeights[b] = nh; UpdateObCol(b) end
+                end
+            end
+            for b = math.max(2, idx - radius), math.min(obBinCount - 1, idx + radius) do
+                obHeights[b] = math.min(GetObCap(b), ((obHeights[b - 1] or 0) + (obHeights[b] or 0) * 2 + (obHeights[b + 1] or 0)) * 0.25)
+                UpdateObCol(b)
+            end
+        end
+
+        local function StopObSnow()
+            for i = 1, #obFlakes do if obFlakes[i].ag then obFlakes[i].ag:Stop() end end
+            for i = 1, #obSides do if obSides[i].ag then obSides[i].ag:Stop() end end
+        end
+
+        local function StartObSnow()
+            StopObSnow()
+            if not IsObWinter() then
+                obStrip:Hide(); obSideL:Hide(); obSideR:Hide(); obDrift:Hide()
+                return
+            end
+            obStrip:Show(); obSideL:Show(); obSideR:Show(); obDrift:Show()
+            for i = 1, obBinCount do
+                local col = obCols[i]
+                if not col then
+                    col = obDrift:CreateTexture(nil, "ARTWORK")
+                    col:SetTexture("Interface\\Buttons\\WHITE8x8")
+                    if col.SetSnapToPixelGrid then col:SetSnapToPixelGrid(true) end
+                    if col.SetTexelSnappingBias then col:SetTexelSnappingBias(0) end
+                    col:SetPoint("BOTTOMLEFT", obDrift, "BOTTOMLEFT", i - 1, 0)
+                    col:SetWidth(1)
+                    obCols[i] = col
+                end
+                obHeights[i] = 0
+                col:Hide()
+            end
+
+            for i = 1, FLAKE_COUNT do
+                local p = obFlakes[i]
+                if not p then
+                    local tex = obStrip:CreateTexture(nil, "OVERLAY")
+                    tex:SetTexture("Interface\\CHARACTERFRAME\\TempPortraitAlphaMask")
+                    local ag = tex:CreateAnimationGroup(); ag:SetLooping("REPEAT")
+                    local tr = ag:CreateAnimation("Translation"); tr:SetOrder(1)
+                    local aIn = ag:CreateAnimation("Alpha"); aIn:SetOrder(1); aIn:SetFromAlpha(0); aIn:SetToAlpha(1)
+                    local aOut = ag:CreateAnimation("Alpha"); aOut:SetOrder(1); aOut:SetFromAlpha(1); aOut:SetToAlpha(0)
+                    p = { tex = tex, ag = ag, tr = tr, aIn = aIn, aOut = aOut, landX = 0, dx = 0 }
+                    ag:SetScript("OnLoop", function()
+                        if not f:IsShown() then return end
+                        DepositObSnow(p.landX)
+                        local newX = 8 + math.random() * (obBinCount - 16)
+                        p.landX = math.max(4, math.min(obBinCount - 4, newX + p.dx))
+                        p.tex:ClearAllPoints()
+                        p.tex:SetPoint("TOPLEFT", obStrip, "TOPLEFT", newX, -2)
+                    end)
+                    obFlakes[i] = p
+                end
+                local xPos = 8 + ((i - 0.5) / FLAKE_COUNT) * (obBinCount - 16)
+                local sz = 2.5 + (((i * 23) % 11) / 10) * 2.0
+                local col = SNOW_COLORS[((i - 1) % #SNOW_COLORS) + 1]
+                local dur = 4.0 + (((i * 17) % 13) / 12) * 3.2
+                local dx = -14 + (((i * 29) % 17) / 16) * 34
+                local delay = (((i * 41) % 23) / 23) * dur
+                p.dx = dx; p.landX = math.max(4, math.min(obBinCount - 4, xPos + dx))
+                p.tex:ClearAllPoints(); p.tex:SetPoint("TOPLEFT", obStrip, "TOPLEFT", xPos, -2)
+                p.tex:SetSize(sz, sz); p.tex:SetBlendMode("ADD")
+                p.tex:SetVertexColor(col[1], col[2], col[3], col[4]); p.tex:SetAlpha(0); p.tex:Show()
+                p.tr:SetOffset(dx, -(STRIP_H - 4)); p.tr:SetDuration(dur); p.tr:SetStartDelay(delay)
+                p.aIn:SetDuration(dur * 0.25); p.aIn:SetStartDelay(delay)
+                p.aOut:SetDuration(dur * 0.35); p.aOut:SetStartDelay(delay + dur * 0.65)
+                if f:IsShown() then p.ag:Play() end
+            end
+
+            for i = 1, SIDE_COUNT do
+                local isLeft = (i % 2 == 1)
+                local host = isLeft and obSideL or obSideR
+                local sp = obSides[i]
+                if not sp then
+                    local tex = host:CreateTexture(nil, "OVERLAY")
+                    tex:SetTexture("Interface\\CHARACTERFRAME\\TempPortraitAlphaMask")
+                    local ag = tex:CreateAnimationGroup(); ag:SetLooping("REPEAT")
+                    local tr = ag:CreateAnimation("Translation"); tr:SetOrder(1)
+                    local aIn = ag:CreateAnimation("Alpha"); aIn:SetOrder(1); aIn:SetFromAlpha(0); aIn:SetToAlpha(1)
+                    local aOut = ag:CreateAnimation("Alpha"); aOut:SetOrder(1); aOut:SetFromAlpha(1); aOut:SetToAlpha(0)
+                    sp = { tex = tex, ag = ag, tr = tr, aIn = aIn, aOut = aOut }
+                    obSides[i] = sp
+                end
+                local xPos = isLeft and (14 + (((i * 19) % 13) / 12) * 30) or (6 + (((i * 23) % 13) / 12) * 30)
+                local dx = (isLeft and -1 or 1) * (8 + (((i * 17) % 11) / 10) * 14)
+                local sz = 2.5 + (((i * 29) % 11) / 10) * 2.0
+                local col = SNOW_COLORS[((i - 1) % #SNOW_COLORS) + 1]
+                local dur = 6.0 + (((i * 13) % 11) / 10) * 3.2
+                local delay = (((i * 31) % 19) / 19) * dur
+                sp.tex:ClearAllPoints(); sp.tex:SetPoint("TOPLEFT", host, "TOPLEFT", xPos, -8)
+                sp.tex:SetSize(sz, sz); sp.tex:SetBlendMode("ADD")
+                sp.tex:SetVertexColor(col[1], col[2], col[3], col[4] * 0.85); sp.tex:SetAlpha(0); sp.tex:Show()
+                sp.tr:SetOffset(dx, -240); sp.tr:SetDuration(dur); sp.tr:SetStartDelay(delay)
+                sp.aIn:SetDuration(dur * 0.20); sp.aIn:SetStartDelay(delay)
+                sp.aOut:SetDuration(dur * 0.50); sp.aOut:SetStartDelay(delay + dur * 0.50)
+                if f:IsShown() then sp.ag:Play() end
+            end
+        end
+
+        f:HookScript("OnShow", StartObSnow)
+        f:HookScript("OnHide", StopObSnow)
+    end
+
     f:Hide()
     VF:ApplyFontToHierarchy(f)
     onboardFrame = f
