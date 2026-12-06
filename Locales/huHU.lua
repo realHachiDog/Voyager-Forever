@@ -126,4 +126,5 @@ VF.Locales["huHU"] = {
     CMD_HELP                 = "Parancsok: /vf (menetrend), /vf status, /vf drift, /vf settings, /vf welcome, /vf reset",
     CMD_RESET_DONE           = "Ablakpozíciók visszaállítva alaphelyzetbe.",
     DRIFT_NONE               = "Még nincs drift adat. Utazz ugyanazon a járaton kétszer, legalább 1 óra eltéréssel.",
+    WORLD_REFRESH_WARN       = "A járatok késhetnek a Világ-frissítés végéig",
 }

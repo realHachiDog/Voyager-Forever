@@ -143,6 +143,23 @@ local function CreateBarFrame()
     f.caption = sb:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     f.caption:SetPoint("CENTER", sb, "CENTER", 0, 0)
 
+    -- Prominent World Refresh Warning Banner fontstrings (shown ONLY during active shard refresh)
+    f.warnTitle = f:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+    local wtFont, _, wtFlags = f.warnTitle:GetFont()
+    if wtFont then f.warnTitle:SetFont(wtFont, 14, wtFlags) end
+    f.warnTitle:SetPoint("TOP", f, "TOP", 0, -10)
+    f.warnTitle:SetJustifyH("CENTER")
+    f.warnTitle:SetWordWrap(false)
+    f.warnTitle:Hide()
+
+    f.warnSub = f:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+    local wsFont, _, wsFlags = f.warnSub:GetFont()
+    if wsFont then f.warnSub:SetFont(wsFont, 14, wsFlags) end
+    f.warnSub:SetPoint("BOTTOM", f, "BOTTOM", 0, 10)
+    f.warnSub:SetJustifyH("CENTER")
+    f.warnSub:SetWordWrap(false)
+    f.warnSub:Hide()
+
     -- Deeprun Tram Platform Status Pill attached directly below the bar
     local pill = CreateFrame("Frame", nil, f, "BackdropTemplate")
     pill:SetPoint("TOP", f, "BOTTOM", 0, -4)
@@ -229,8 +246,14 @@ local function CreateBarFrame()
 
         local snowCols, snowHeights = {}, {}
         local snowBinCount = 0
+        local curBarW = BAR_W
+        local lastSnowW = 0
         local landFlakes, passFlakes = {}, {}
         local drainHideTimer = nil
+
+        local function GetBarW()
+            return math.max(100, math.floor((f:GetWidth() or BAR_W) + 0.5))
+        end
 
         local function IsWinterActive()
             if VF.db and VF.db.settings and VF.db.settings.showSeasonalEffects == false then
@@ -268,7 +291,8 @@ local function CreateBarFrame()
 
         local function DepositSnowAtX(landX)
             if not snowDrift:IsShown() or snowBinCount <= 0 then return end
-            local idx = math.floor((landX / (BAR_W - 2)) * snowBinCount) + 1
+            local stripW = math.max(1, curBarW - 2)
+            local idx = math.floor((landX / stripW) * snowBinCount) + 1
             idx = math.max(1, math.min(snowBinCount, idx))
             local radius = 18
             for offset = -radius, radius do
@@ -293,7 +317,8 @@ local function CreateBarFrame()
         end
 
         local function InitSnowDrift(resetHeights)
-            local stripW = BAR_W - 2
+            curBarW = GetBarW()
+            local stripW = math.max(1, curBarW - 2)
             snowBinCount = stripW
             for i = 1, snowBinCount do
                 local col = snowCols[i]
@@ -309,6 +334,9 @@ local function CreateBarFrame()
                 col:SetWidth(1)
                 if resetHeights then snowHeights[i] = 0 end
                 UpdateSnowCol(i)
+            end
+            for i = snowBinCount + 1, #snowCols do
+                snowCols[i]:Hide()
             end
             snowDrift:Show()
         end
@@ -359,8 +387,9 @@ local function CreateBarFrame()
             end
             topStrip:Show(); behindStrip:Show()
             InitSnowDrift(resetDrift ~= false)
+            lastSnowW = curBarW
 
-            local stripW = BAR_W - 2
+            local stripW = math.max(20, curBarW - 2)
             -- 1. Landing flakes (above bar -> land on top edge & build snowdrift)
             for i = 1, LAND_COUNT do
                 local p = landFlakes[i]
@@ -376,8 +405,9 @@ local function CreateBarFrame()
                     ag:SetScript("OnLoop", function()
                         if p.draining or not f:IsShown() then return end
                         DepositSnowAtX(p.landX)
-                        local newX = 6 + math.random() * (stripW - 12)
-                        p.landX = math.max(4, math.min(stripW - 4, newX + p.dx))
+                        local sw = math.max(20, curBarW - 2)
+                        local newX = 6 + math.random() * (sw - 12)
+                        p.landX = math.max(4, math.min(sw - 4, newX + p.dx))
                         p.tex:ClearAllPoints()
                         p.tex:SetPoint("TOPLEFT", topStrip, "TOPLEFT", newX, -2)
                     end)
@@ -411,8 +441,8 @@ local function CreateBarFrame()
             end
 
             -- 2. Pass-through flakes (start above, glide BEHIND the bar, emerge BELOW it & fade out!)
-            local fullW = BAR_W + 72
-            local fullDrop = TOP_H + 42 + BELOW_H - 12
+            local fullW = curBarW + 72
+            local fullDrop = TOP_H + (f:GetHeight() or 42) + BELOW_H - 12
             for i = 1, PASS_COUNT do
                 local sp = passFlakes[i]
                 if not sp then
@@ -426,7 +456,8 @@ local function CreateBarFrame()
                     sp = { tex = tex, ag = ag, tr = tr, aIn = aIn, aOut = aOut, draining = false }
                     ag:SetScript("OnLoop", function()
                         if sp.draining or not f:IsShown() then return end
-                        local newX = 12 + math.random() * (fullW - 24)
+                        local fw = curBarW + 72
+                        local newX = 12 + math.random() * (fw - 24)
                         sp.tex:ClearAllPoints()
                         sp.tex:SetPoint("TOPLEFT", behindStrip, "TOPLEFT", newX, -4)
                     end)
@@ -463,6 +494,12 @@ local function CreateBarFrame()
         f._refreshBarSnow = StartBarSnow
         f:HookScript("OnShow", function() StartBarSnow(true) end)
         f:HookScript("OnHide", DrainBarSnow)
+        f:HookScript("OnSizeChanged", function(_, w)
+            local rw = math.floor((w or 0) + 0.5)
+            if f:IsShown() and math.abs(rw - lastSnowW) > 2 then
+                StartBarSnow(true)
+            end
+        end)
     end
 
     f:Hide()
@@ -504,29 +541,54 @@ function Bar:UpdateMulti(items)
         end
     end
 
-    -- Primary bar (item #1)
-    ApplyBarVisuals(f, first)
+    -- Primary bar (item #1) or prominent World Refresh Warning Banner
+    if first.isRefreshWarning then
+        f.title:Hide()
+        f.bar:Hide()
+        f.pill:Hide()
+        f.warnTitle:SetText(first.title or "")
+        f.warnSub:SetText(first.caption or "")
+        f.warnTitle:Show()
+        f.warnSub:Show()
+        local w1 = f.warnTitle:GetStringWidth() or 0
+        local w2 = f.warnSub:GetStringWidth() or 0
+        f:SetSize(math.max(360, math.ceil(math.max(w1, w2)) + 34), 56)
+        f:SetBackdropColor(0.14, 0.08, 0.03, 0.94)
+        f:SetBackdropBorderColor(0.96, 0.68, 0.25, 0.95)
+    else
+        f.warnTitle:Hide()
+        f.warnSub:Hide()
+        f.title:Show()
+        f.bar:Show()
+        f:SetSize(270, 42)
+        f:SetBackdropColor(0.06, 0.08, 0.12, 0.90)
+        ApplyBarVisuals(f, first)
+    end
     if f._behindStrip and f._belowBaseH then
-        local extraStackH = math.max(0, #items - 1) * 46
+        local extraStackH = first.isRefreshWarning and 0 or (math.max(0, #items - 1) * 46)
         f._behindStrip:ClearAllPoints()
         f._behindStrip:SetPoint("TOPLEFT", f, "TOPLEFT", -36, 64)
         f._behindStrip:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", 36, -(f._belowBaseH + extraStackH))
     end
 
     -- Extra stacked bars (items #2..N, e.g. Auberdine 3-boat pier!)
-    for i = 2, #items do
-        local sf = CreateSubBar(f, i)
-        ApplyBarVisuals(sf, items[i])
-        local wasHidden = (not sf:IsShown()) or (sf.fadeOutAnim and sf.fadeOutAnim:IsPlaying())
-        if sf.fadeOutAnim and sf.fadeOutAnim:IsPlaying() then sf.fadeOutAnim:Stop() end
-        if wasHidden then
-            sf:SetAlpha(0)
-            sf:Show()
-            if sf.fadeInAnim then sf.fadeInAnim:Play() else sf:SetAlpha(1) end
+    if not first.isRefreshWarning then
+        for i = 2, #items do
+            local sf = CreateSubBar(f, i)
+            ApplyBarVisuals(sf, items[i])
+            local wasHidden = (not sf:IsShown()) or (sf.fadeOutAnim and sf.fadeOutAnim:IsPlaying())
+            if sf.fadeOutAnim and sf.fadeOutAnim:IsPlaying() then sf.fadeOutAnim:Stop() end
+            if wasHidden then
+                sf:SetAlpha(0)
+                sf:Show()
+                if sf.fadeInAnim then sf.fadeInAnim:Play() else sf:SetAlpha(1) end
+            end
         end
     end
 
-    if #items == 1 and first.subPillText and first.subPillText ~= "" and s.showTramPlatformPill ~= false then
+    if (not first.isRefreshWarning) and #items == 1 and first.subPillText and first.subPillText ~= "" and s.showTramPlatformPill ~= false then
+        f.pill:ClearAllPoints()
+        f.pill:SetPoint("TOP", f, "BOTTOM", 0, -4)
         if first.subPillIsSwap then
             f.pill:SetBackdropBorderColor(0.96, 0.30, 0.30, 0.85)
             f.pill.text:SetText("|cffF56565" .. first.subPillText .. "|r")

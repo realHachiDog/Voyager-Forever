@@ -126,4 +126,5 @@ VF.Locales["deDE"] = {
     CMD_HELP                 = "Befehle: /vf (Fahrplan), /vf status, /vf drift, /vf settings, /vf welcome, /vf reset",
     CMD_RESET_DONE           = "Fensterpositionen zurückgesetzt.",
     DRIFT_NONE               = "Noch keine Drift-Daten. Fahre dieselbe Route zweimal im Abstand von mind. 1 Stunde.",
+    WORLD_REFRESH_WARN       = "Schiffe können sich bis zum World-Refresh verzögern",
 }

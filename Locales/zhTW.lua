@@ -126,4 +126,5 @@ VF.Locales["zhTW"] = {
     CMD_HELP                 = "指令: /vf (時刻表), /vf status, /vf drift, /vf settings, /vf welcome, /vf reset",
     CMD_RESET_DONE           = "視窗位置已重置為預設。",
     DRIFT_NONE               = "尚無時鐘偏移資料。請間隔至少 1 小時搭乘同一路線兩次。",
+    WORLD_REFRESH_WARN       = "世界刷新完成前船隻可能會延誤",
 }

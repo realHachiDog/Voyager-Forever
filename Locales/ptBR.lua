@@ -126,4 +126,5 @@ VF.Locales["ptBR"] = {
     CMD_HELP                 = "Comandos: /vf (horários), /vf status, /vf drift, /vf settings, /vf welcome, /vf reset",
     CMD_RESET_DONE           = "Posições das janelas redefinidas.",
     DRIFT_NONE               = "Ainda sem dados de desvio. Viaje na mesma rota duas vezes com pelo menos 1 hora de diferença.",
+    WORLD_REFRESH_WARN       = "Barcos podem atrasar até o fim do World Refresh",
 }

@@ -1284,6 +1284,32 @@ function Transit:UpdateLoop()
     if dockList and #dockList > 0 then
         if VF.Gossip and VF.Gossip.MaybeRequestStale then VF.Gossip:MaybeRequestStale() end
         local L = VF.L
+
+        -- World Refresh (closing shard) guard: Blizzard stops sending boats/zeppelins on closing shards,
+        -- so hide misleading dock countdown bars and display a prominent amber warning banner (even with NO timetable data!).
+        local shardFrame = rawget(_G, "ShardTransferImminentFrame")
+        if uinst ~= 369 and type(shardFrame) == "table" and shardFrame.IsShown and shardFrame:IsShown() then
+            local refText = nil
+            local shardFS = rawget(_G, "ShardTransferImminentFrameText")
+            if type(shardFS) == "table" and shardFS.GetText then
+                local okT, txt = pcall(shardFS.GetText, shardFS)
+                if okT and type(txt) == "string" and txt ~= "" then
+                    refText = string.match(txt, "^([^\r\n]+)") or txt
+                end
+            end
+            if VF.TimerBar and VF.TimerBar.UpdateMulti then
+                VF.TimerBar:UpdateMulti({
+                    {
+                        kind             = "refresh",
+                        isRefreshWarning = true,
+                        title            = "|cffF6AD55" .. (refText or "World Refresh") .. "|r",
+                        caption          = (L and L["WORLD_REFRESH_WARN"]) or "Ships may be delayed until World Refresh finishes",
+                    },
+                })
+            end
+            return
+        end
+
         local barItems = {}
         for _, dock in ipairs(dockList) do
             -- Only suppress the EXACT vessel we just stepped off from (never block other piers or transfer cards at the same harbor!)

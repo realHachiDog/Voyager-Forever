@@ -126,4 +126,5 @@ VF.Locales["enUS"] = {
     CMD_HELP                 = "Commands: /vf (toggle timetable), /vf status, /vf drift, /vf settings, /vf welcome, /vf reset",
     CMD_RESET_DONE           = "Window positions reset to default.",
     DRIFT_NONE               = "No drift telemetry yet. Ride the same route twice at least 1 hour apart.",
+    WORLD_REFRESH_WARN       = "Ships may be delayed until World Refresh finishes",
 }

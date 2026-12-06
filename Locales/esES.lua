@@ -126,4 +126,5 @@ VF.Locales["esES"] = {
     CMD_HELP                 = "Comandos: /vf (horarios), /vf status, /vf drift, /vf settings, /vf welcome, /vf reset",
     CMD_RESET_DONE           = "Posiciones de ventanas restablecidas.",
     DRIFT_NONE               = "Aún no hay datos de deriva. Viaja en la misma ruta dos veces con al menos 1 hora de diferencia.",
+    WORLD_REFRESH_WARN       = "Los barcos pueden retrasarse hasta que termine el World Refresh",
 }

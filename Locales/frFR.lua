@@ -126,4 +126,5 @@ VF.Locales["frFR"] = {
     CMD_HELP                 = "Commandes : /vf (horaires), /vf status, /vf drift, /vf settings, /vf welcome, /vf reset",
     CMD_RESET_DONE           = "Positions des fenêtres réinitialisées.",
     DRIFT_NONE               = "Pas encore de données de dérive. Prenez la même ligne deux fois à au moins 1 heure d'intervalle.",
+    WORLD_REFRESH_WARN       = "Les trajets peuvent être retardés jusqu'à la fin du World Refresh",
 }

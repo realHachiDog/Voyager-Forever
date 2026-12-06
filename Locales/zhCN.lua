@@ -126,4 +126,5 @@ VF.Locales["zhCN"] = {
     CMD_HELP                 = "命令: /vf (时刻表), /vf status, /vf drift, /vf settings, /vf welcome, /vf reset",
     CMD_RESET_DONE           = "窗口位置已重置为默认。",
     DRIFT_NONE               = "暂无时钟偏移数据。请间隔至少 1 小时乘坐同一路线两次。",
+    WORLD_REFRESH_WARN       = "世界刷新完成前船只可能会延误",
 }

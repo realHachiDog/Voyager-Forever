@@ -126,4 +126,5 @@ VF.Locales["ruRU"] = {
     CMD_HELP                 = "Команды: /vf (расписание), /vf status, /vf drift, /vf settings, /vf welcome, /vf reset",
     CMD_RESET_DONE           = "Позиции окон сброшены по умолчанию.",
     DRIFT_NONE               = "Данных о дрейфе пока нет. Прокатитесь по одному маршруту дважды с интервалом не менее 1 часа.",
+    WORLD_REFRESH_WARN       = "Рейсы могут задерживаться до завершения World Refresh",
 }

@@ -776,6 +776,26 @@ function Card:Refresh()
     if not cardFrame or not cardFrame:IsShown() then return end
     UpdateModeButtons()
 
+    local shardFrame = rawget(_G, "ShardTransferImminentFrame")
+    if type(shardFrame) == "table" and shardFrame.IsShown and shardFrame:IsShown() then
+        local refText = nil
+        local shardFS = rawget(_G, "ShardTransferImminentFrameText")
+        if type(shardFS) == "table" and shardFS.GetText then
+            local okT, txt = pcall(shardFS.GetText, shardFS)
+            if okT and type(txt) == "string" and txt ~= "" then
+                refText = string.match(txt, "^([^\r\n]+)") or txt
+            end
+        end
+        local warn = VF.L["WORLD_REFRESH_WARN"] or "Ships may be delayed until World Refresh finishes"
+        if refText then
+            cardFrame.hintText:SetText("|cffF6AD55" .. refText .. " — " .. warn .. "|r")
+        else
+            cardFrame.hintText:SetText("|cffF6AD55" .. warn .. "|r")
+        end
+    else
+        cardFrame.hintText:SetText(VF.L["TIMETABLE_HINT"])
+    end
+
     if currentMode == "all" then
         RefreshAllMode()
         return

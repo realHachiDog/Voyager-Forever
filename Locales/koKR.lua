@@ -126,4 +126,5 @@ VF.Locales["koKR"] = {
     CMD_HELP                 = "명령어: /vf (시간표), /vf status, /vf drift, /vf settings, /vf welcome, /vf reset",
     CMD_RESET_DONE           = "창 위치가 기본값으로 초기화되었습니다.",
     DRIFT_NONE               = "아직 드리프트 데이터가 없습니다. 같은 노선을 최소 1시간 간격으로 두 번 탑승하세요.",
+    WORLD_REFRESH_WARN       = "World Refresh 완료 전까지 배가 지연될 수 있습니다",
 }
