@@ -334,7 +334,36 @@ SlashCmdList["VOYAGERFOREVER"] = function(msg)
             if VF.TimetableCard.Show then VF.TimetableCard:Show() end
             if VF.TimetableCard.ApplySeasonEffect then VF.TimetableCard:ApplySeasonEffect(arg) end
         end
+        if _G.VoyagerForeverTimerBar and _G.VoyagerForeverTimerBar._refreshBarSnow and _G.VoyagerForeverTimerBar:IsShown() then
+            _G.VoyagerForeverTimerBar._refreshBarSnow(true)
+        end
         VF:Print("Seasonal effect preview: |cffE5B842" .. arg .. "|r")
+    elseif cmd == "testbar" then
+        if VF.TimerBar and VF.TimerBar.Update then
+            VF._testBarUntil = GetTime() + 25
+            VF.TimerBar:Update({
+                kind = "boat",
+                title = VF.L["KIND_BOAT"] .. " -> Auberdine",
+                caption = string.format(VF.L["ARRIVES_IN_FMT"], "2:15"),
+                remainingSec = 135,
+                totalDuration = 180,
+                progress = 0.25,
+                isRiding = true,
+                isBoarding = false,
+            })
+            if _G.VoyagerForeverTimerBar and _G.VoyagerForeverTimerBar._refreshBarSnow then
+                _G.VoyagerForeverTimerBar._refreshBarSnow(true)
+            end
+            VF:Print("Showing preview Boat Timer Bar for 25s.")
+            if C_Timer and C_Timer.After then
+                C_Timer.After(25.2, function()
+                    VF._testBarUntil = nil
+                    if VF.Transit and not VF.Transit.activeRideServiceId and VF.TimerBar and VF.TimerBar.Hide then
+                        VF.TimerBar:Hide(true)
+                    end
+                end)
+            end
+        end
     elseif VF.ENABLE_POLY_DEV_TOOL and string.sub(cmd, 1, 4) == "poly" then
         -- TEMPORARY DEV TOOL: 4-corner pier polygon recorder (remove once all piers are mapped)
         local arg = strtrim(string.sub(msg or "", 5))

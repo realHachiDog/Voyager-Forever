@@ -31,6 +31,7 @@ function Database:Init()
         showWorldMapButton    = true,
         showMinimapButton     = true,
         showTimetableOnLogin  = false,
+        showSeasonalEffects   = true,
         enableP2PSync         = true,
         enableExternalHarvest = true,
         language              = "AUTO",

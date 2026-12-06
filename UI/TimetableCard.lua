@@ -6,7 +6,7 @@ local _, VF = ...
 VF.TimetableCard = {}
 local Card = VF.TimetableCard
 
-local LOCAL_WIDTH = 380
+local LOCAL_WIDTH = 440
 local ALL_WIDTH   = 440
 local ROW_HEIGHT  = 60
 local ALL_ROW_H   = 22
@@ -86,7 +86,8 @@ local function CreateCardFrame()
     if cardFrame then return cardFrame end
     local f = CreateFrame("Frame", "VoyagerForeverTimetableCard", UIParent, "BackdropTemplate")
     f:SetSize(LOCAL_WIDTH, 140)
-    f:SetFrameStrata("HIGH")
+    f:SetFrameStrata("MEDIUM")
+    f:SetToplevel(true)
     f:SetClampedToScreen(true)
     f:SetMovable(true)
     f:EnableMouse(true)
@@ -101,16 +102,31 @@ local function CreateCardFrame()
 
     if VF.db and VF.db.cardPos then
         local p = VF.db.cardPos
-        f:SetPoint(p.point or "CENTER", UIParent, p.relPoint or "CENTER", p.x or 0, p.y or 100)
+        if p.topLeftX and p.topLeftY then
+            f:SetPoint("TOPLEFT", UIParent, "TOPLEFT", p.topLeftX, p.topLeftY)
+        else
+            f:SetPoint(p.point or "TOPLEFT", UIParent, p.relPoint or "TOPLEFT", p.x or 80, p.y or -180)
+        end
     else
-        f:SetPoint("CENTER", UIParent, "CENTER", 0, 120)
+        f:SetPoint("TOPLEFT", UIParent, "TOPLEFT", 80, -180)
     end
 
     f:SetScript("OnDragStart", function(self) self:StartMoving() end)
     f:SetScript("OnDragStop", function(self)
         self:StopMovingOrSizing()
-        local pt, _, relPt, x, y = self:GetPoint()
-        if VF.db then VF.db.cardPos = { point = pt, relPoint = relPt, x = x, y = y } end
+        -- Normalize anchor to TOPLEFT so switching Local <-> All expands ONLY downward (header stays pinned under cursor!)
+        local left = self:GetLeft()
+        local top = self:GetTop()
+        local uiTop = UIParent:GetTop()
+        if left and top and uiTop then
+            local topOffset = top - uiTop
+            self:ClearAllPoints()
+            self:SetPoint("TOPLEFT", UIParent, "TOPLEFT", left, topOffset)
+            if VF.db then VF.db.cardPos = { topLeftX = left, topLeftY = topOffset } end
+        else
+            local pt, _, relPt, x, y = self:GetPoint()
+            if VF.db then VF.db.cardPos = { point = pt, relPoint = relPt, x = x, y = y } end
+        end
     end)
     f:SetScript("OnMouseUp", function(self, btn)
         if btn == "RightButton" then Card:Hide() end
@@ -487,14 +503,13 @@ local function CreateCardFrame()
     end
 
     local function ResolveAutoSeason()
+        if VF.db and VF.db.settings and VF.db.settings.showSeasonalEffects == false then
+            return nil
+        end
         if not date then return nil end
         local t = date("*t")
         if not t then return nil end
-        local m, d = t.month, t.day
-        if m == 12 or m == 1 then return "winter" end
-        if (m == 3 and d >= 20) or m == 4 or m == 5 then return "spring" end
-        if m == 6 or m == 7 or m == 8 then return "summer" end
-        if (m == 9 and d >= 20) or m == 10 or (m == 11 and d <= 20) then return "autumn" end
+        if t.month == 12 or t.month == 1 then return "winter" end
         return nil
     end
 
@@ -503,6 +518,11 @@ local function CreateCardFrame()
         if overrideKey ~= nil then
             VF._debugSeasonOverride = overrideKey
         end
+        if VF.db and VF.db.settings and VF.db.settings.showSeasonalEffects == false then
+            f._activeSeasonKey = nil
+            BuildSeasonParticles(nil, true)
+            return
+        end
         local key = VF._debugSeasonOverride
         if key == "off" then
             key = nil
@@ -510,10 +530,19 @@ local function CreateCardFrame()
             key = ResolveAutoSeason()
         end
         f._activeSeasonKey = key
+        f._lastSeasonW = math.floor((f:GetWidth() or LOCAL_WIDTH) + 0.5)
         BuildSeasonParticles(key, true)
     end
 
-    f:HookScript("OnShow", function()
+    f:HookScript("OnShow", function(self)
+        if not self._topLeftNormalized then
+            self._topLeftNormalized = true
+            local left, top, uiTop = self:GetLeft(), self:GetTop(), UIParent:GetTop()
+            if left and top and uiTop then
+                self:ClearAllPoints()
+                self:SetPoint("TOPLEFT", UIParent, "TOPLEFT", left, top - uiTop)
+            end
+        end
         Card:ApplySeasonEffect()
     end)
     f:HookScript("OnHide", function()
@@ -524,11 +553,28 @@ local function CreateCardFrame()
             if sideParticles[i].ag then sideParticles[i].ag:Stop() end
         end
     end)
-    f:HookScript("OnSizeChanged", function()
-        if f:IsShown() and f._activeSeasonKey then
-            BuildSeasonParticles(f._activeSeasonKey, false)
+    f:HookScript("OnSizeChanged", function(self, newW)
+        if not self:IsShown() or not self._activeSeasonKey then return end
+        local w = math.floor((newW or self:GetWidth() or LOCAL_WIDTH) + 0.5)
+        if self._lastSeasonW and math.abs(w - self._lastSeasonW) <= 2 then
+            return -- Height-only change (Local <-> All): keep snowdrift & mid-air flakes 100% untouched!
         end
+        self._lastSeasonW = w
+        BuildSeasonParticles(self._activeSeasonKey, false)
     end)
+
+    -- Smooth GPU Fade-In & Fade-Out animations for Timetable Card
+    local cFadeIn = f:CreateAnimationGroup()
+    local cAIn = cFadeIn:CreateAnimation("Alpha")
+    cAIn:SetFromAlpha(0); cAIn:SetToAlpha(1); cAIn:SetDuration(0.22); cAIn:SetSmoothing("OUT")
+    cFadeIn:SetScript("OnFinished", function() f:SetAlpha(1) end)
+    f.fadeInAnim = cFadeIn
+
+    local cFadeOut = f:CreateAnimationGroup()
+    local cAOut = cFadeOut:CreateAnimation("Alpha")
+    cAOut:SetFromAlpha(1); cAOut:SetToAlpha(0); cAOut:SetDuration(0.22); cAOut:SetSmoothing("IN")
+    cFadeOut:SetScript("OnFinished", function() f:Hide(); f:SetAlpha(1) end)
+    f.fadeOutAnim = cFadeOut
 
     f:Hide()
     VF:ApplyFontToHierarchy(f)
@@ -576,7 +622,7 @@ local function GetOrCreateLocalRow(index)
     row:SetScript("OnEnter", ShowRowAgeTooltip)
     row:SetScript("OnLeave", HideRowAgeTooltip)
     row:SetScript("OnMouseUp", function(_, btn)
-        if btn == "RightButton" then cardFrame:Hide() end
+        if btn == "RightButton" then Card:Hide() end
     end)
     row:SetBackdrop({
         bgFile   = "Interface\\Buttons\\WHITE8x8",
@@ -623,7 +669,7 @@ local function GetOrCreateAllEntry(index)
     row:SetScript("OnEnter", ShowRowAgeTooltip)
     row:SetScript("OnLeave", HideRowAgeTooltip)
     row:SetScript("OnMouseUp", function(_, btn)
-        if btn == "RightButton" then cardFrame:Hide() end
+        if btn == "RightButton" then Card:Hide() end
     end)
     row.bg = row:CreateTexture(nil, "BACKGROUND")
     row.bg:SetAllPoints()
@@ -800,7 +846,18 @@ end
 function Card:ShowMode(mode)
     currentMode = (mode == "all") and "all" or "local"
     local f = CreateCardFrame()
-    f:Show()
+    local wasHiddenOrFading = (not f:IsShown()) or (f.fadeOutAnim and f.fadeOutAnim:IsPlaying())
+    if f.fadeOutAnim and f.fadeOutAnim:IsPlaying() then
+        f.fadeOutAnim:Stop()
+    end
+    if wasHiddenOrFading then
+        f:SetAlpha(0)
+        f:Show()
+        if f.fadeInAnim then f.fadeInAnim:Play() else f:SetAlpha(1) end
+    else
+        f:SetAlpha(1)
+        f:Show()
+    end
     self:Refresh()
     if not ticker and C_Timer and C_Timer.NewTicker then
         ticker = C_Timer.NewTicker(1.0, function()
@@ -814,11 +871,21 @@ function Card:Show()
 end
 
 function Card:Hide()
-    if cardFrame then cardFrame:Hide() end
+    if not cardFrame or not cardFrame:IsShown() then return end
+    if cardFrame.fadeOutAnim and cardFrame.fadeOutAnim:IsPlaying() then return end
+    if cardFrame.fadeInAnim and cardFrame.fadeInAnim:IsPlaying() then
+        cardFrame.fadeInAnim:Stop()
+    end
+    if cardFrame.fadeOutAnim then
+        cardFrame.fadeOutAnim:Play()
+    else
+        cardFrame:Hide()
+    end
 end
 
 function Card:Toggle(mode)
-    if cardFrame and cardFrame:IsShown() and (not mode or mode == currentMode) then
+    local isVis = cardFrame and cardFrame:IsShown() and not (cardFrame.fadeOutAnim and cardFrame.fadeOutAnim:IsPlaying())
+    if isVis and (not mode or mode == currentMode) then
         self:Hide()
     else
         self:ShowMode(mode or currentMode)
@@ -828,7 +895,7 @@ end
 function Card:ResetPosition()
     if cardFrame then
         cardFrame:ClearAllPoints()
-        cardFrame:SetPoint("CENTER", UIParent, "CENTER", 0, 120)
+        cardFrame:SetPoint("TOPLEFT", UIParent, "TOPLEFT", 80, -180)
     end
 end
 
@@ -987,6 +1054,11 @@ local SETTING_SECTIONS = {
             { key = "showMinimapButton",    labelKey = "SET_MINIMAP_BTN",    tipKey = "SET_MINIMAP_BTN_TIP",    default = true,
               onChange = function(v) if minimapBtn then if v then minimapBtn:Show() else minimapBtn:Hide() end end end },
             { key = "showTimetableOnLogin", labelKey = "SET_SHOW_ON_LOGIN",  tipKey = "SET_SHOW_ON_LOGIN_TIP",  default = false },
+            { key = "showSeasonalEffects",  labelKey = "SET_SEASONAL_SNOW",  tipKey = "SET_SEASONAL_SNOW_TIP",  default = true,
+              onChange = function()
+                  if VF.TimetableCard and VF.TimetableCard.ApplySeasonEffect then VF.TimetableCard:ApplySeasonEffect() end
+                  if _G.VoyagerForeverTimerBar and _G.VoyagerForeverTimerBar._refreshBarSnow then _G.VoyagerForeverTimerBar._refreshBarSnow(true) end
+              end },
         },
     },
     {
@@ -1269,7 +1341,7 @@ local function CreateSettingsFrame()
     if settingsFrame then return settingsFrame end
     local L = VF.L
     local f = CreateFrame("Frame", "VoyagerForeverSettingsFrame", UIParent, "BackdropTemplate")
-    f:SetSize(610, 456)
+    f:SetSize(610, 484)
     f:SetPoint("CENTER", UIParent, "CENTER", 0, 40)
     f:SetFrameStrata("DIALOG")
     f:SetClampedToScreen(true)

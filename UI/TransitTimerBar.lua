@@ -94,6 +94,7 @@ local function CreateBarFrame()
     local f = CreateFrame("Frame", "VoyagerForeverTimerBar", UIParent, "BackdropTemplate")
     f:SetSize(270, 42)
     f:SetFrameStrata("MEDIUM")
+    f:SetFrameLevel(10)
     f:SetClampedToScreen(true)
     f:SetMovable(true)
     f:EnableMouse(true)
@@ -179,6 +180,291 @@ local function CreateBarFrame()
     end)
     f.fadeOutAnim = fadeOut
 
+    -- ========================================================================
+    -- GPU-Accelerated Seasonal Snowfall on Timer Bar (0 Lua OnUpdate!)
+    -- Top flakes accumulate a sleek 1px corner-tapered snowdrift, while
+    -- background flakes pass seamlessly BEHIND the bar and fade out BELOW it!
+    -- ========================================================================
+    do
+        local TOP_H = 64
+        local BELOW_H = 92
+        local BAR_W = 270
+        local LAND_COUNT = 16
+        local PASS_COUNT = 16
+        local SNOW_COLORS = {
+            { 0.92, 0.97, 1.00, 0.84 },
+            { 0.72, 0.88, 1.00, 0.70 },
+            { 1.00, 1.00, 1.00, 0.80 },
+        }
+
+        -- Above-bar strip parented to UIParent so mid-air flakes finish falling & fading after f hides!
+        local topStrip = CreateFrame("Frame", nil, UIParent)
+        topStrip:SetFrameStrata("MEDIUM")
+        topStrip:SetPoint("BOTTOMLEFT", f, "TOPLEFT", 1, -1)
+        topStrip:SetPoint("BOTTOMRIGHT", f, "TOPRIGHT", -1, -1)
+        topStrip:SetHeight(TOP_H)
+        topStrip:SetFrameLevel(12)
+        topStrip:SetClipsChildren(true)
+        topStrip:EnableMouse(false)
+        topStrip:Hide()
+
+        -- Behind-bar & below-bar strip parented to UIParent (strictly BEHIND f at FrameLevel 5!)
+        local behindStrip = CreateFrame("Frame", nil, UIParent)
+        behindStrip:SetFrameStrata("MEDIUM")
+        behindStrip:SetPoint("TOPLEFT", f, "TOPLEFT", -36, TOP_H)
+        behindStrip:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", 36, -BELOW_H)
+        behindStrip:SetFrameLevel(5)
+        behindStrip:SetClipsChildren(true)
+        behindStrip:EnableMouse(false)
+        behindStrip:Hide()
+
+        -- Snowdrift stays parented to f so it fades out smoothly together with the bar!
+        local snowDrift = CreateFrame("Frame", nil, f)
+        snowDrift:SetPoint("BOTTOMLEFT", f, "TOPLEFT", 1, -1)
+        snowDrift:SetPoint("BOTTOMRIGHT", f, "TOPRIGHT", -1, -1)
+        snowDrift:SetHeight(12)
+        snowDrift:SetFrameLevel(11)
+        snowDrift:SetClipsChildren(true)
+        snowDrift:EnableMouse(false)
+
+        local snowCols, snowHeights = {}, {}
+        local snowBinCount = 0
+        local landFlakes, passFlakes = {}, {}
+        local drainHideTimer = nil
+
+        local function IsWinterActive()
+            if VF.db and VF.db.settings and VF.db.settings.showSeasonalEffects == false then
+                return false
+            end
+            local ov = VF._debugSeasonOverride
+            if ov == "off" then return false end
+            if ov == "winter" then return true end
+            if not date then return false end
+            local t = date("*t")
+            return t and (t.month == 12 or t.month == 1)
+        end
+
+        local function GetSnowCap(b)
+            local edgeDist = math.min(b - 1, snowBinCount - b)
+            local taperBins = 18
+            local taper = 1.0
+            if edgeDist < taperBins then
+                taper = math.sin((edgeDist / taperBins) * (math.pi * 0.5))
+            end
+            local baseCap = 5.5 + math.sin(b * 0.065) * 1.4 + math.cos(b * 0.031) * 0.9
+            return baseCap * taper
+        end
+
+        local function UpdateSnowCol(idx)
+            local col = snowCols[idx]
+            if not col then return end
+            local h = snowHeights[idx] or 0
+            if h <= 0.15 then col:Hide(); return end
+            col:SetHeight(h)
+            local alpha = math.min(0.95, 0.55 + (h / 7.5) * 0.40)
+            col:SetVertexColor(0.93, 0.97, 1.00, alpha)
+            col:Show()
+        end
+
+        local function DepositSnowAtX(landX)
+            if not snowDrift:IsShown() or snowBinCount <= 0 then return end
+            local idx = math.floor((landX / (BAR_W - 2)) * snowBinCount) + 1
+            idx = math.max(1, math.min(snowBinCount, idx))
+            local radius = 18
+            for offset = -radius, radius do
+                local b = idx + offset
+                if b >= 1 and b <= snowBinCount then
+                    local t = offset / radius
+                    local w = 0.42 * math.exp(-3.2 * t * t)
+                    local nh = math.min(GetSnowCap(b), (snowHeights[b] or 0) + w)
+                    if nh ~= snowHeights[b] then
+                        snowHeights[b] = nh
+                        UpdateSnowCol(b)
+                    end
+                end
+            end
+            local lo = math.max(2, idx - radius)
+            local hi = math.min(snowBinCount - 1, idx + radius)
+            for b = lo, hi do
+                local avg = ((snowHeights[b - 1] or 0) + (snowHeights[b] or 0) * 2 + (snowHeights[b + 1] or 0)) * 0.25
+                snowHeights[b] = math.min(GetSnowCap(b), avg)
+                UpdateSnowCol(b)
+            end
+        end
+
+        local function InitSnowDrift(resetHeights)
+            local stripW = BAR_W - 2
+            snowBinCount = stripW
+            for i = 1, snowBinCount do
+                local col = snowCols[i]
+                if not col then
+                    col = snowDrift:CreateTexture(nil, "ARTWORK")
+                    col:SetTexture("Interface\\Buttons\\WHITE8x8")
+                    if col.SetSnapToPixelGrid then col:SetSnapToPixelGrid(true) end
+                    if col.SetTexelSnappingBias then col:SetTexelSnappingBias(0) end
+                    snowCols[i] = col
+                end
+                col:ClearAllPoints()
+                col:SetPoint("BOTTOMLEFT", snowDrift, "BOTTOMLEFT", i - 1, 0)
+                col:SetWidth(1)
+                if resetHeights then snowHeights[i] = 0 end
+                UpdateSnowCol(i)
+            end
+            snowDrift:Show()
+        end
+
+        local function StopBarSnow()
+            if drainHideTimer then drainHideTimer:Cancel(); drainHideTimer = nil end
+            for i = 1, #landFlakes do if landFlakes[i].ag then landFlakes[i].ag:Stop() end; landFlakes[i].tex:Hide() end
+            for i = 1, #passFlakes do if passFlakes[i].ag then passFlakes[i].ag:Stop() end; passFlakes[i].tex:Hide() end
+        end
+
+        local function DrainBarSnow()
+            -- Let already-visible mid-air flakes finish their current fall & natural fade-out; stop unstarted ones
+            local anyDraining = false
+            for _, list in ipairs({ landFlakes, passFlakes }) do
+                for i = 1, #list do
+                    local p = list[i]
+                    if p and p.ag then
+                        p.draining = true
+                        p.ag:SetLooping("NONE")
+                        if p.ag:IsPlaying() and p.tr and (p.tr:GetProgress() or 0) > 0 then
+                            anyDraining = true
+                        else
+                            p.ag:Stop()
+                            p.tex:Hide()
+                        end
+                    end
+                end
+            end
+            if drainHideTimer then drainHideTimer:Cancel(); drainHideTimer = nil end
+            if not anyDraining then
+                topStrip:Hide(); behindStrip:Hide()
+            elseif C_Timer and C_Timer.NewTimer then
+                drainHideTimer = C_Timer.NewTimer(7.5, function()
+                    drainHideTimer = nil
+                    if not f:IsShown() then
+                        StopBarSnow()
+                        topStrip:Hide(); behindStrip:Hide()
+                    end
+                end)
+            end
+        end
+
+        local function StartBarSnow(resetDrift)
+            StopBarSnow()
+            if not IsWinterActive() then
+                topStrip:Hide(); behindStrip:Hide(); snowDrift:Hide()
+                return
+            end
+            topStrip:Show(); behindStrip:Show()
+            InitSnowDrift(resetDrift ~= false)
+
+            local stripW = BAR_W - 2
+            -- 1. Landing flakes (above bar -> land on top edge & build snowdrift)
+            for i = 1, LAND_COUNT do
+                local p = landFlakes[i]
+                if not p then
+                    local tex = topStrip:CreateTexture(nil, "OVERLAY")
+                    tex:SetTexture("Interface\\CHARACTERFRAME\\TempPortraitAlphaMask")
+                    local ag = tex:CreateAnimationGroup()
+                    ag:SetLooping("REPEAT")
+                    local tr = ag:CreateAnimation("Translation"); tr:SetOrder(1)
+                    local aIn = ag:CreateAnimation("Alpha"); aIn:SetOrder(1); aIn:SetFromAlpha(0); aIn:SetToAlpha(1)
+                    local aOut = ag:CreateAnimation("Alpha"); aOut:SetOrder(1); aOut:SetFromAlpha(1); aOut:SetToAlpha(0)
+                    p = { tex = tex, ag = ag, tr = tr, aIn = aIn, aOut = aOut, landX = 0, dx = 0, draining = false }
+                    ag:SetScript("OnLoop", function()
+                        if p.draining or not f:IsShown() then return end
+                        DepositSnowAtX(p.landX)
+                        local newX = 6 + math.random() * (stripW - 12)
+                        p.landX = math.max(4, math.min(stripW - 4, newX + p.dx))
+                        p.tex:ClearAllPoints()
+                        p.tex:SetPoint("TOPLEFT", topStrip, "TOPLEFT", newX, -2)
+                    end)
+                    ag:SetScript("OnFinished", function()
+                        if p.draining then p.tex:Hide() end
+                    end)
+                    landFlakes[i] = p
+                end
+                p.draining = false
+                p.ag:SetLooping("REPEAT")
+                local xPos = 6 + ((i - 0.5) / LAND_COUNT) * (stripW - 12)
+                local sz = 2.2 + (((i * 23) % 11) / 10) * 1.8
+                local col = SNOW_COLORS[((i - 1) % #SNOW_COLORS) + 1]
+                local dur = 3.2 + (((i * 17) % 13) / 12) * 2.6
+                local dx = -10 + (((i * 29) % 17) / 16) * 24
+                local delay = (((i * 41) % 23) / 23) * dur
+                p.dx = dx
+                p.landX = math.max(4, math.min(stripW - 4, xPos + dx))
+                p.tex:ClearAllPoints()
+                p.tex:SetPoint("TOPLEFT", topStrip, "TOPLEFT", xPos, -2)
+                p.tex:SetSize(sz, sz)
+                p.tex:SetBlendMode("ADD")
+                p.tex:SetVertexColor(col[1], col[2], col[3], col[4])
+                p.tex:SetAlpha(0)
+                p.tex:Show()
+                p.tr:SetOffset(dx, -(TOP_H - 3))
+                p.tr:SetDuration(dur); p.tr:SetStartDelay(delay)
+                p.aIn:SetDuration(dur * 0.25); p.aIn:SetStartDelay(delay)
+                p.aOut:SetDuration(dur * 0.35); p.aOut:SetStartDelay(delay + dur * 0.65)
+                if f:IsShown() then p.ag:Play() end
+            end
+
+            -- 2. Pass-through flakes (start above, glide BEHIND the bar, emerge BELOW it & fade out!)
+            local fullW = BAR_W + 72
+            local fullDrop = TOP_H + 42 + BELOW_H - 12
+            for i = 1, PASS_COUNT do
+                local sp = passFlakes[i]
+                if not sp then
+                    local tex = behindStrip:CreateTexture(nil, "ARTWORK")
+                    tex:SetTexture("Interface\\CHARACTERFRAME\\TempPortraitAlphaMask")
+                    local ag = tex:CreateAnimationGroup()
+                    ag:SetLooping("REPEAT")
+                    local tr = ag:CreateAnimation("Translation"); tr:SetOrder(1)
+                    local aIn = ag:CreateAnimation("Alpha"); aIn:SetOrder(1); aIn:SetFromAlpha(0); aIn:SetToAlpha(1)
+                    local aOut = ag:CreateAnimation("Alpha"); aOut:SetOrder(1); aOut:SetFromAlpha(1); aOut:SetToAlpha(0)
+                    sp = { tex = tex, ag = ag, tr = tr, aIn = aIn, aOut = aOut, draining = false }
+                    ag:SetScript("OnLoop", function()
+                        if sp.draining or not f:IsShown() then return end
+                        local newX = 12 + math.random() * (fullW - 24)
+                        sp.tex:ClearAllPoints()
+                        sp.tex:SetPoint("TOPLEFT", behindStrip, "TOPLEFT", newX, -4)
+                    end)
+                    ag:SetScript("OnFinished", function()
+                        if sp.draining then sp.tex:Hide() end
+                    end)
+                    passFlakes[i] = sp
+                end
+                sp.draining = false
+                sp.ag:SetLooping("REPEAT")
+                local xPos = 12 + ((i - 0.5) / PASS_COUNT) * (fullW - 24)
+                local sz = 2.0 + (((i * 19) % 11) / 10) * 2.0
+                local col = SNOW_COLORS[((i - 1) % #SNOW_COLORS) + 1]
+                local dur = 5.2 + (((i * 13) % 11) / 10) * 3.4
+                local dx = -16 + (((i * 31) % 17) / 16) * 32
+                local delay = (((i * 37) % 19) / 19) * dur
+                sp.tex:ClearAllPoints()
+                sp.tex:SetPoint("TOPLEFT", behindStrip, "TOPLEFT", xPos, -4)
+                sp.tex:SetSize(sz, sz)
+                sp.tex:SetBlendMode("ADD")
+                sp.tex:SetVertexColor(col[1], col[2], col[3], col[4] * 0.80)
+                sp.tex:SetAlpha(0)
+                sp.tex:Show()
+                sp.tr:SetOffset(dx, -fullDrop)
+                sp.tr:SetDuration(dur); sp.tr:SetStartDelay(delay)
+                sp.aIn:SetDuration(dur * 0.16); sp.aIn:SetStartDelay(delay)
+                sp.aOut:SetDuration(dur * 0.34); sp.aOut:SetStartDelay(delay + dur * 0.66)
+                if f:IsShown() then sp.ag:Play() end
+            end
+        end
+
+        f._behindStrip = behindStrip
+        f._belowBaseH = BELOW_H
+        f._refreshBarSnow = StartBarSnow
+        f:HookScript("OnShow", function() StartBarSnow(true) end)
+        f:HookScript("OnHide", DrainBarSnow)
+    end
+
     f:Hide()
     VF:ApplyFontToHierarchy(f)
     barFrame = f
@@ -220,6 +506,12 @@ function Bar:UpdateMulti(items)
 
     -- Primary bar (item #1)
     ApplyBarVisuals(f, first)
+    if f._behindStrip and f._belowBaseH then
+        local extraStackH = math.max(0, #items - 1) * 46
+        f._behindStrip:ClearAllPoints()
+        f._behindStrip:SetPoint("TOPLEFT", f, "TOPLEFT", -36, 64)
+        f._behindStrip:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", 36, -(f._belowBaseH + extraStackH))
+    end
 
     -- Extra stacked bars (items #2..N, e.g. Auberdine 3-boat pier!)
     for i = 2, #items do
@@ -267,7 +559,8 @@ function Bar:Update(info)
     self:UpdateMulti({ info })
 end
 
-function Bar:Hide()
+function Bar:Hide(force)
+    if not force and VF._testBarUntil and GetTime() < VF._testBarUntil then return end
     if not barFrame or not barFrame:IsShown() then return end
     if barFrame.fadeOutAnim and barFrame.fadeOutAnim:IsPlaying() then return end
     if barFrame.fadeInAnim and barFrame.fadeInAnim:IsPlaying() then
