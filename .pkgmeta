@@ -13,4 +13,5 @@ ignore:
   - .agents
   - .vscode
   - Docs
+  - docs
   - README.md

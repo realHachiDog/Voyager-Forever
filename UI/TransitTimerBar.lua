@@ -834,6 +834,10 @@ local hubTooltipTicker = nil
 local function RefreshHubBadgeTooltip()
     if not hoveredHubBadge or not hoveredHubPier or not GameTooltip:IsOwned(hoveredHubBadge) then
         hoveredHubBadge, hoveredHubPier = nil, nil
+        if hubTooltipTicker then
+            hubTooltipTicker:Cancel()
+            hubTooltipTicker = nil
+        end
         return
     end
     local L = VF.L

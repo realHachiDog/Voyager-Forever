@@ -977,7 +977,13 @@ function Transit:CheckTramRide(ux, uy, uz)
 end
 
 function Transit:UpdateLoop()
-    if InCombatLockdown and InCombatLockdown() then lastPos = nil; return end
+    if InCombatLockdown and InCombatLockdown() then
+        lastPos = nil
+        if self.activeRideServiceId then
+            self.lastCarriedAt = GetTime()
+        end
+        return
+    end
     if UnitOnTaxi and UnitOnTaxi("player") then return end
 
     local ux, uy, uz, uinst = GetPlayerWorldPos()

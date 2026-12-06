@@ -71,12 +71,20 @@ local function GetOrCreatePin(parent, index)
                     UpdatePinTooltip(hoveredPin)
                 else
                     hoveredPin = nil
+                    if hoverTicker then
+                        hoverTicker:Cancel()
+                        hoverTicker = nil
+                    end
                 end
             end)
         end
     end)
     b:SetScript("OnLeave", function(self)
         if hoveredPin == self then hoveredPin = nil end
+        if hoverTicker then
+            hoverTicker:Cancel()
+            hoverTicker = nil
+        end
         GameTooltip:Hide()
     end)
     b:SetScript("OnClick", function(self)

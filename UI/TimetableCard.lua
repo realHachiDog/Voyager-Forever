@@ -816,7 +816,7 @@ function Card:Refresh()
             title   = string.format("%s -> %s", item.from or kindLabel, item.to or ""),
             isTimed = item.isTimed,
             ageSec  = item.ageSec,
-            tier    = item.tier,
+            tier    = item.trustTier or item.tier,
         }
 
         if item.isTimed then

@@ -1,3 +1,12 @@
+### Voyager: Forever — v1.0.1 (Upcoming)
+
+- **Bug Fix — Local Timetable Row Tooltip Trust Tier:** Fixed `TimetableCard` reading `item.tier` instead of `item.trustTier`, so Local City Timetable row tooltips now accurately display `Local`, `Guild/BNet`, or `Public` instead of always showing `Public`.
+- **Bug Fix — Combat While Riding Boats/Tram:** Keep `lastCarriedAt` refreshed while in combat (`InCombatLockdown`) during an active ride so dueling or fighting on a boat/tram for >12s no longer falsely marks the ride as abandoned when combat ends.
+- **Bug Fix — Aborted Flight Duration Guard:** Added a `>= 50%` minimum duration guard before saving learned `flightTimes`, preventing disconnects or mid-flight teleports from overwriting accurate flight durations with truncated times.
+- **Performance Polish — Idle Tooltip Ticker Cleanup:** Properly cancel `hoverTicker` (`WorldMapPins`) and `hubTooltipTicker` (`TransitTimerBar`) as soon as the cursor leaves a pin/pier badge or the tooltip closes.
+
+---
+
 ### Voyager: Forever — v1.0.0
 
 Initial public release of **Voyager: Forever** — standalone, zero-dependency, live P2P boat, zeppelin, airship, Deeprun Tram, and Flight Master timetables for **World of Warcraft: Forever (`16001`)**.

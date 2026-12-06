@@ -247,9 +247,11 @@ local function UpdateActiveFlight()
         end
     else
         if activeFlight.airborne then
-            -- Landed! Save exact measured duration for future flights & tooltips
+            -- Landed! Save exact measured duration (guard against aborted/disconnected flights < 50% of estimate)
             local totalElapsed = math.floor((now - activeFlight.startTime) + 0.5)
-            if totalElapsed >= 8 and activeFlight.from and activeFlight.to and VF.db then
+            local estDur = activeFlight.duration
+            local validFlight = (not estDur) or (totalElapsed >= estDur * 0.5)
+            if totalElapsed >= 8 and validFlight and activeFlight.from and activeFlight.to and VF.db then
                 VF.db.flightTimes = VF.db.flightTimes or {}
                 VF.db.flightTimes[FlightKey(activeFlight.from, activeFlight.to)] = totalElapsed
             end
