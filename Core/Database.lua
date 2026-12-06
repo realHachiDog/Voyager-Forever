@@ -33,6 +33,7 @@ function Database:Init()
         showTimetableOnLogin  = false,
         enableP2PSync         = true,
         enableExternalHarvest = true,
+        language              = "AUTO",
         debug                 = false,
     }
     for k, v in pairs(DEFAULTS) do
@@ -40,6 +41,7 @@ function Database:Init()
     end
 
     VF.db = db
+    if VF.ApplyLocale then VF:ApplyLocale() end
     self:PruneExpired()
 end
 

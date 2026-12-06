@@ -162,7 +162,376 @@ local function CreateCardFrame()
     f.hintText:SetPoint("BOTTOM", f, "BOTTOM", 0, 6)
     f.hintText:SetText(VF.L["TIMETABLE_HINT"])
 
+    -- ========================================================================
+    -- GPU-Accelerated Seasonal Ambient Particle Strip (0 Lua OnUpdate, C++ GPU)
+    -- 92px tall strip floating above the Timetable Card + accumulating Winter snowdrift!
+    -- ========================================================================
+    local STRIP_H = 92
+    local SEASON_THEMES = {
+        winter = {
+            count = 26, dirY = -88, dirXMin = -14, dirXMax = 20,
+            minDur = 4.0, maxDur = 7.2, minW = 2.5, maxW = 4.5, aspect = 1.0,
+            startY = -2, blend = "ADD", hasSnowDrift = true,
+            colors = {
+                { 0.92, 0.97, 1.00, 0.82 },
+                { 0.72, 0.88, 1.00, 0.68 },
+                { 1.00, 1.00, 1.00, 0.78 },
+            },
+        },
+        spring = {
+            count = 20, dirY = -86, dirXMin = 18, dirXMax = 42,
+            minDur = 4.4, maxDur = 7.6, minW = 3.5, maxW = 5.5, aspect = 0.60,
+            startY = -2, blend = "BLEND",
+            colors = {
+                { 1.00, 0.72, 0.84, 0.85 },
+                { 1.00, 0.86, 0.92, 0.80 },
+                { 0.96, 0.58, 0.76, 0.75 },
+            },
+        },
+        summer = {
+            count = 18, dirY = 78, dirXMin = -18, dirXMax = 18,
+            minDur = 3.8, maxDur = 6.8, minW = 2.5, maxW = 4.5, aspect = 1.0,
+            startY = -86, blend = "ADD",
+            colors = {
+                { 1.00, 0.86, 0.35, 0.85 },
+                { 1.00, 0.72, 0.22, 0.75 },
+                { 0.95, 1.00, 0.55, 0.70 },
+            },
+        },
+        autumn = {
+            count = 20, dirY = -88, dirXMin = -34, dirXMax = -10,
+            minDur = 4.2, maxDur = 7.2, minW = 3.5, maxW = 5.5, aspect = 0.65,
+            startY = -2, blend = "BLEND",
+            colors = {
+                { 0.96, 0.55, 0.16, 0.88 },
+                { 0.88, 0.30, 0.14, 0.82 },
+                { 0.98, 0.76, 0.22, 0.80 },
+            },
+        },
+    }
+
+    local seasonStrip = CreateFrame("Frame", nil, f)
+    seasonStrip:SetPoint("BOTTOMLEFT", f, "TOPLEFT", 1, -1)
+    seasonStrip:SetPoint("BOTTOMRIGHT", f, "TOPRIGHT", -1, -1)
+    seasonStrip:SetHeight(STRIP_H)
+    seasonStrip:SetClipsChildren(true)
+    seasonStrip:EnableMouse(false)
+    f.seasonStrip = seasonStrip
+
+    -- Snowflake-driven silky-smooth 2px heightfield snowdrift with randomized landing X (0 Lua OnUpdate!)
+    local snowDrift = CreateFrame("Frame", nil, seasonStrip)
+    snowDrift:SetPoint("BOTTOMLEFT", seasonStrip, "BOTTOMLEFT", 0, 0)
+    snowDrift:SetPoint("BOTTOMRIGHT", seasonStrip, "BOTTOMRIGHT", 0, 0)
+    snowDrift:SetHeight(16)
+    snowDrift:SetClipsChildren(true)
+    snowDrift:EnableMouse(false)
+    snowDrift:Hide()
+
+    local snowCols = {}
+    local snowHeights = {}
+    local snowBinCount = 0
+    local snowStripW = LOCAL_WIDTH
+
+    local function UpdateSnowBinVisual(idx)
+        local col = snowCols[idx]
+        if not col then return end
+        local h = snowHeights[idx] or 0
+        if h <= 0.15 then
+            col:Hide()
+            return
+        end
+        col:SetHeight(h)
+        local alpha = math.min(0.95, 0.55 + (h / 10.0) * 0.40)
+        col:SetVertexColor(0.93, 0.97, 1.00, alpha)
+        col:Show()
+    end
+
+    local function GetSnowCap(b)
+        local edgeDist = math.min(b - 1, snowBinCount - b)
+        local taperBins = 22 -- 22px smooth rounded curve down to 0 at both corners
+        local taper = 1.0
+        if edgeDist < taperBins then
+            taper = math.sin((edgeDist / taperBins) * (math.pi * 0.5))
+        end
+        local baseCap = 8.5 + math.sin(b * 0.055) * 2.0 + math.cos(b * 0.025) * 1.4
+        return baseCap * taper
+    end
+
+    local function DepositSnowAtX(landX)
+        if not snowDrift:IsShown() or snowBinCount <= 0 or snowStripW <= 0 then return end
+        local idx = math.floor((landX / snowStripW) * snowBinCount) + 1
+        idx = math.max(1, math.min(snowBinCount, idx))
+        local radius = 24 -- +-24px silky bell curve at 1px resolution
+        for offset = -radius, radius do
+            local b = idx + offset
+            if b >= 1 and b <= snowBinCount then
+                local t = offset / radius
+                local w = 0.50 * math.exp(-3.2 * t * t)
+                local cap = GetSnowCap(b)
+                local nh = math.min(cap, (snowHeights[b] or 0) + w)
+                if nh ~= snowHeights[b] then
+                    snowHeights[b] = nh
+                    UpdateSnowBinVisual(b)
+                end
+            end
+        end
+        -- Gentle 1-pass neighbor smoothing around landing zone
+        local lo = math.max(2, idx - radius)
+        local hi = math.min(snowBinCount - 1, idx + radius)
+        for b = lo, hi do
+            local avg = ((snowHeights[b - 1] or 0) + (snowHeights[b] or 0) * 2 + (snowHeights[b + 1] or 0)) * 0.25
+            snowHeights[b] = math.min(GetSnowCap(b), avg)
+            UpdateSnowBinVisual(b)
+        end
+    end
+
+    local function InitSnowDrift(stripW, resetHeights)
+        snowStripW = stripW
+        local colW = 1
+        local count = math.max(160, math.ceil(stripW / colW))
+        snowBinCount = count
+        for i = 1, #snowCols do
+            snowCols[i]:Hide()
+        end
+        for i = 1, count do
+            local col = snowCols[i]
+            if not col then
+                col = snowDrift:CreateTexture(nil, "ARTWORK")
+                col:SetTexture("Interface\\Buttons\\WHITE8x8")
+                if col.SetSnapToPixelGrid then col:SetSnapToPixelGrid(true) end
+                if col.SetTexelSnappingBias then col:SetTexelSnappingBias(0) end
+                snowCols[i] = col
+            end
+            col:ClearAllPoints()
+            col:SetPoint("BOTTOMLEFT", snowDrift, "BOTTOMLEFT", (i - 1) * colW, 0)
+            col:SetWidth(colW)
+            if resetHeights then
+                snowHeights[i] = 0
+            end
+            UpdateSnowBinVisual(i)
+        end
+        snowDrift:Show()
+    end
+
+    local sideStripL = CreateFrame("Frame", nil, f)
+    sideStripL:SetPoint("TOPRIGHT", f, "TOPLEFT", 2, STRIP_H)
+    sideStripL:SetSize(48, STRIP_H + 170)
+    sideStripL:SetClipsChildren(true)
+    sideStripL:EnableMouse(false)
+
+    local sideStripR = CreateFrame("Frame", nil, f)
+    sideStripR:SetPoint("TOPLEFT", f, "TOPRIGHT", -2, STRIP_H)
+    sideStripR:SetSize(48, STRIP_H + 170)
+    sideStripR:SetClipsChildren(true)
+    sideStripR:EnableMouse(false)
+
+    local sideParticles = {}
+    local particles = {}
+    local function BuildSeasonParticles(themeKey, resetDrift)
+        for i = 1, #particles do
+            if particles[i].ag then particles[i].ag:Stop() end
+            particles[i].tex:Hide()
+        end
+        for i = 1, #sideParticles do
+            if sideParticles[i].ag then sideParticles[i].ag:Stop() end
+            sideParticles[i].tex:Hide()
+        end
+        local th = themeKey and SEASON_THEMES[themeKey]
+        if not th then
+            snowDrift:Hide()
+            seasonStrip:Hide()
+            sideStripL:Hide()
+            sideStripR:Hide()
+            return
+        end
+        seasonStrip:Show()
+        sideStripL:Show()
+        sideStripR:Show()
+        local stripW = math.max(LOCAL_WIDTH, f:GetWidth() or LOCAL_WIDTH) - 2
+        if th.hasSnowDrift then
+            InitSnowDrift(stripW, resetDrift ~= false)
+        else
+            snowDrift:Hide()
+        end
+        for i = 1, th.count do
+            local p = particles[i]
+            if not p then
+                local tex = seasonStrip:CreateTexture(nil, "OVERLAY")
+                tex:SetTexture("Interface\\CHARACTERFRAME\\TempPortraitAlphaMask")
+                local ag = tex:CreateAnimationGroup()
+                ag:SetLooping("REPEAT")
+                local tr = ag:CreateAnimation("Translation")
+                tr:SetOrder(1)
+                local aIn = ag:CreateAnimation("Alpha")
+                aIn:SetOrder(1)
+                aIn:SetFromAlpha(0)
+                aIn:SetToAlpha(1)
+                local aOut = ag:CreateAnimation("Alpha")
+                aOut:SetOrder(1)
+                aOut:SetFromAlpha(1)
+                aOut:SetToAlpha(0)
+                p = { tex = tex, ag = ag, tr = tr, aIn = aIn, aOut = aOut, landX = 0, dx = 0, startY = -2, depositsSnow = false }
+                ag:SetScript("OnLoop", function()
+                    if not f:IsShown() then return end
+                    if p.depositsSnow then
+                        DepositSnowAtX(p.landX)
+                    end
+                    -- Re-randomize X position on every loop so snow falls evenly across the entire width!
+                    local sw = math.max(LOCAL_WIDTH, f:GetWidth() or LOCAL_WIDTH) - 2
+                    local newX = 6 + math.random() * math.max(10, sw - 12)
+                    p.landX = math.max(4, math.min(sw - 4, newX + p.dx))
+                    p.tex:ClearAllPoints()
+                    p.tex:SetPoint("TOPLEFT", seasonStrip, "TOPLEFT", newX, p.startY)
+                end)
+                particles[i] = p
+            end
+
+            local frac = (i - 0.5) / th.count
+            local jitter = (((i * 37) % 19) / 19 - 0.5) * (stripW / th.count) * 0.9
+            local xPos = math.max(6, math.min(stripW - 6, frac * stripW + jitter))
+            local w = th.minW + (((i * 23) % 11) / 10) * (th.maxW - th.minW)
+            local h = w * th.aspect
+            local col = th.colors[((i - 1) % #th.colors) + 1]
+            local dur = th.minDur + (((i * 17) % 13) / 12) * (th.maxDur - th.minDur)
+            local dx = th.dirXMin + (((i * 29) % 17) / 16) * (th.dirXMax - th.dirXMin)
+            local delay = (((i * 41) % 23) / 23) * dur
+
+            p.dx = dx
+            p.startY = th.startY
+            p.landX = math.max(4, math.min(stripW - 4, xPos + dx))
+            p.depositsSnow = th.hasSnowDrift and true or false
+
+            p.tex:ClearAllPoints()
+            p.tex:SetPoint("TOPLEFT", seasonStrip, "TOPLEFT", xPos, th.startY)
+            p.tex:SetSize(w, h)
+            p.tex:SetBlendMode(th.blend)
+            p.tex:SetVertexColor(col[1], col[2], col[3], col[4])
+            p.tex:SetAlpha(0)
+            p.tex:Show()
+
+            p.tr:SetOffset(dx, th.dirY)
+            p.tr:SetDuration(dur)
+            p.tr:SetStartDelay(delay)
+
+            p.aIn:SetDuration(dur * 0.25)
+            p.aIn:SetStartDelay(delay)
+
+            p.aOut:SetDuration(dur * 0.35)
+            p.aOut:SetStartDelay(delay + dur * 0.65)
+
+            p.ag:Stop()
+            if f:IsShown() then
+                p.ag:Play()
+            end
+        end
+
+        -- Graceful side-drifting particles that fall past the left & right edges of the card and softly fade away
+        local sideCount = 10
+        local isRising = (th.dirY > 0)
+        for i = 1, sideCount do
+            local isLeft = (i % 2 == 1)
+            local host = isLeft and sideStripL or sideStripR
+            local sp = sideParticles[i]
+            if not sp then
+                local tex = host:CreateTexture(nil, "OVERLAY")
+                tex:SetTexture("Interface\\CHARACTERFRAME\\TempPortraitAlphaMask")
+                local ag = tex:CreateAnimationGroup()
+                ag:SetLooping("REPEAT")
+                local tr = ag:CreateAnimation("Translation")
+                tr:SetOrder(1)
+                local aIn = ag:CreateAnimation("Alpha")
+                aIn:SetOrder(1)
+                aIn:SetFromAlpha(0)
+                aIn:SetToAlpha(1)
+                local aOut = ag:CreateAnimation("Alpha")
+                aOut:SetOrder(1)
+                aOut:SetFromAlpha(1)
+                aOut:SetToAlpha(0)
+                sp = { tex = tex, ag = ag, tr = tr, aIn = aIn, aOut = aOut, host = host }
+                sideParticles[i] = sp
+            end
+
+            local xPos = isLeft and (14 + (((i * 19) % 13) / 12) * 28) or (6 + (((i * 23) % 13) / 12) * 28)
+            local startY = isRising and -190 or -8
+            local dy = isRising and 155 or -210
+            local dx = (isLeft and -1 or 1) * (6 + (((i * 17) % 11) / 10) * 14)
+            local w = th.minW + (((i * 29) % 11) / 10) * (th.maxW - th.minW)
+            local h = w * th.aspect
+            local col = th.colors[((i - 1) % #th.colors) + 1]
+            local dur = (th.minDur + 2.0) + (((i * 13) % 11) / 10) * 3.2
+            local delay = (((i * 31) % 19) / 19) * dur
+
+            sp.tex:ClearAllPoints()
+            sp.tex:SetPoint("TOPLEFT", host, "TOPLEFT", xPos, startY)
+            sp.tex:SetSize(w, h)
+            sp.tex:SetBlendMode(th.blend)
+            sp.tex:SetVertexColor(col[1], col[2], col[3], col[4] * 0.85)
+            sp.tex:SetAlpha(0)
+            sp.tex:Show()
+
+            sp.tr:SetOffset(dx, dy)
+            sp.tr:SetDuration(dur)
+            sp.tr:SetStartDelay(delay)
+
+            sp.aIn:SetDuration(dur * 0.20)
+            sp.aIn:SetStartDelay(delay)
+
+            sp.aOut:SetDuration(dur * 0.50)
+            sp.aOut:SetStartDelay(delay + dur * 0.50)
+
+            sp.ag:Stop()
+            if f:IsShown() then
+                sp.ag:Play()
+            end
+        end
+    end
+
+    local function ResolveAutoSeason()
+        if not date then return nil end
+        local t = date("*t")
+        if not t then return nil end
+        local m, d = t.month, t.day
+        if m == 12 or m == 1 then return "winter" end
+        if (m == 3 and d >= 20) or m == 4 or m == 5 then return "spring" end
+        if m == 6 or m == 7 or m == 8 then return "summer" end
+        if (m == 9 and d >= 20) or m == 10 or (m == 11 and d <= 20) then return "autumn" end
+        return nil
+    end
+
+    f._activeSeasonKey = nil
+    function Card:ApplySeasonEffect(overrideKey)
+        if overrideKey ~= nil then
+            VF._debugSeasonOverride = overrideKey
+        end
+        local key = VF._debugSeasonOverride
+        if key == "off" then
+            key = nil
+        elseif not key or key == "auto" then
+            key = ResolveAutoSeason()
+        end
+        f._activeSeasonKey = key
+        BuildSeasonParticles(key, true)
+    end
+
+    f:HookScript("OnShow", function()
+        Card:ApplySeasonEffect()
+    end)
+    f:HookScript("OnHide", function()
+        for i = 1, #particles do
+            if particles[i].ag then particles[i].ag:Stop() end
+        end
+        for i = 1, #sideParticles do
+            if sideParticles[i].ag then sideParticles[i].ag:Stop() end
+        end
+    end)
+    f:HookScript("OnSizeChanged", function()
+        if f:IsShown() and f._activeSeasonKey then
+            BuildSeasonParticles(f._activeSeasonKey, false)
+        end
+    end)
+
     f:Hide()
+    VF:ApplyFontToHierarchy(f)
     cardFrame = f
     UpdateModeButtons()
     return f
@@ -241,6 +610,7 @@ local function GetOrCreateLocalRow(index)
     row.ageText:SetPoint("BOTTOMLEFT", row, "BOTTOMLEFT", 8, 5)
     row.ageText:SetJustifyH("LEFT")
 
+    VF:ApplyFontToHierarchy(row)
     localRows[index] = row
     return row
 end
@@ -268,6 +638,7 @@ local function GetOrCreateAllEntry(index)
     row.rightFS:SetPoint("RIGHT", row, "RIGHT", -6, 0)
     row.rightFS:SetJustifyH("RIGHT")
 
+    VF:ApplyFontToHierarchy(row)
     allEntries[index] = row
     return row
 end
@@ -564,6 +935,32 @@ local VFSettings = VF.Settings
 local settingsFrame = nil
 local settingsChecks = {}
 local blizzSettingsChecks = {}
+local langDropdownButtons = {}
+
+local LANGUAGE_OPTIONS = {
+    { code = "AUTO", labelKey = "SET_LANG_AUTO" },
+    { code = "enUS", label = "English" },
+    { code = "huHU", label = "Magyar" },
+    { code = "deDE", label = "Deutsch" },
+    { code = "frFR", label = "Français" },
+    { code = "esES", label = "Español" },
+    { code = "itIT", label = "Italiano" },
+    { code = "ptBR", label = "Português (BR)" },
+    { code = "ruRU", label = "Русский" },
+    { code = "koKR", label = "한국어" },
+    { code = "zhCN", label = "简体中文" },
+    { code = "zhTW", label = "繁體中文" },
+}
+
+local function GetLanguageDisplayLabel(code)
+    local L = VF.L
+    for _, opt in ipairs(LANGUAGE_OPTIONS) do
+        if opt.code == code then
+            return opt.label or (opt.labelKey and L[opt.labelKey]) or code
+        end
+    end
+    return L["SET_LANG_AUTO"] or "Auto (Game Client)"
+end
 
 local SETTING_SECTIONS = {
     {
@@ -635,6 +1032,94 @@ local function SyncAllSettingCheckboxes()
             end
         end
     end
+    local curLang = (VF.GetLocale and VF:GetLocale()) or "AUTO"
+    local langText = GetLanguageDisplayLabel(curLang)
+    for _, btn in ipairs(langDropdownButtons) do
+        if btn and btn.valText then
+            btn.valText:SetText(langText)
+        end
+    end
+end
+
+local function CreateLanguageDropdown(parent, width)
+    local L = VF.L
+    local btn = CreateFrame("Button", nil, parent, "BackdropTemplate")
+    btn:SetSize(width or 178, 24)
+    btn:SetBackdrop({
+        bgFile   = "Interface\\Buttons\\WHITE8x8",
+        edgeFile = "Interface\\Buttons\\WHITE8x8",
+        edgeSize = 1,
+    })
+    btn:SetBackdropColor(0.09, 0.12, 0.19, 0.96)
+    btn:SetBackdropBorderColor(0.45, 0.52, 0.65, 0.85)
+
+    local valText = btn:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    valText:SetPoint("LEFT", btn, "LEFT", 8, 0)
+    valText:SetPoint("RIGHT", btn, "RIGHT", -20, 0)
+    valText:SetJustifyH("LEFT")
+    valText:SetWordWrap(false)
+    valText:SetText(GetLanguageDisplayLabel((VF.GetLocale and VF:GetLocale()) or "AUTO"))
+    btn.valText = valText
+
+    local arrow = btn:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    arrow:SetPoint("RIGHT", btn, "RIGHT", -6, 0)
+    arrow:SetText("|cffE5B842v|r")
+
+    local menu = CreateFrame("Frame", nil, btn, "BackdropTemplate")
+    menu:SetPoint("TOPLEFT", btn, "BOTTOMLEFT", 0, -2)
+    menu:SetSize(width or 178, #LANGUAGE_OPTIONS * 20 + 8)
+    menu:SetFrameStrata("TOOLTIP")
+    menu:SetBackdrop({
+        bgFile   = "Interface\\Buttons\\WHITE8x8",
+        edgeFile = "Interface\\Buttons\\WHITE8x8",
+        edgeSize = 1,
+    })
+    menu:SetBackdropColor(0.06, 0.08, 0.13, 0.98)
+    menu:SetBackdropBorderColor(0.85, 0.68, 0.25, 0.85)
+    menu:Hide()
+
+    for i, opt in ipairs(LANGUAGE_OPTIONS) do
+        local item = CreateFrame("Button", nil, menu)
+        item:SetSize((width or 178) - 4, 20)
+        item:SetPoint("TOPLEFT", menu, "TOPLEFT", 2, -4 - (i - 1) * 20)
+        local hl = item:CreateTexture(nil, "HIGHLIGHT")
+        hl:SetAllPoints()
+        hl:SetColorTexture(0.85, 0.68, 0.25, 0.22)
+        local txt = item:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+        txt:SetPoint("LEFT", item, "LEFT", 6, 0)
+        txt:SetText(opt.label or (opt.labelKey and L[opt.labelKey]) or opt.code)
+        item:SetScript("OnClick", function()
+            menu:Hide()
+            local prev = (VF.GetLocale and VF:GetLocale()) or "AUTO"
+            if opt.code ~= prev then
+                if VF.SetLocale then VF:SetLocale(opt.code) end
+                SyncAllSettingCheckboxes()
+                if StaticPopupDialogs and StaticPopup_Show then
+                    StaticPopupDialogs["VOYAGER_LANG_RELOAD"] = {
+                        text = VF.L["SET_LANG_RELOAD_MSG"] or "Interface language changed. Reload UI now?",
+                        button1 = VF.L["BTN_RELOAD_UI"] or "Reload UI",
+                        button2 = VF.L["BTN_LATER"] or "Later",
+                        OnAccept = function()
+                            if ReloadUI then ReloadUI() end
+                        end,
+                        timeout = 0,
+                        whileDead = true,
+                        hideOnEscape = true,
+                        preferredIndex = 3,
+                    }
+                    StaticPopup_Show("VOYAGER_LANG_RELOAD")
+                end
+            end
+        end)
+    end
+
+    btn:SetScript("OnClick", function()
+        if menu:IsShown() then menu:Hide() else menu:Show() end
+    end)
+    parent:HookScript("OnHide", function() menu:Hide() end)
+
+    langDropdownButtons[#langDropdownButtons + 1] = btn
+    return btn
 end
 
 local function ApplySettingToggle(def, checked, bypassConfirm)
@@ -784,7 +1269,7 @@ local function CreateSettingsFrame()
     if settingsFrame then return settingsFrame end
     local L = VF.L
     local f = CreateFrame("Frame", "VoyagerForeverSettingsFrame", UIParent, "BackdropTemplate")
-    f:SetSize(610, 424)
+    f:SetSize(610, 456)
     f:SetPoint("CENTER", UIParent, "CENTER", 0, 40)
     f:SetFrameStrata("DIALOG")
     f:SetClampedToScreen(true)
@@ -827,6 +1312,12 @@ local function CreateSettingsFrame()
 
     PopulateCategorizedSettings(f, settingsChecks, -62, 14, 314, 282, 28, 24, "GameFontHighlightSmall")
 
+    local langLbl = f:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+    langLbl:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", 16, 52)
+    langLbl:SetText("|cffE5B842" .. (L["SET_LANGUAGE"] or "Interface Language") .. ":|r")
+    local langDD = CreateLanguageDropdown(f, 185)
+    langDD:SetPoint("LEFT", langLbl, "RIGHT", 10, 0)
+
     local resetBtn = CreateFrame("Button", nil, f, "BackdropTemplate")
     resetBtn:SetSize(210, 26)
     resetBtn:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", 76, 14)
@@ -861,6 +1352,7 @@ local function CreateSettingsFrame()
     end)
 
     f:Hide()
+    VF:ApplyFontToHierarchy(f)
     settingsFrame = f
     return f
 end
@@ -891,9 +1383,15 @@ local function RegisterBlizzardSettingsPanel()
 
     local bottomY = PopulateCategorizedSettings(panel, blizzSettingsChecks, -78, 16, 316, 284, 30, 26, "GameFontHighlightSmall")
 
+    local langLbl = panel:CreateFontString(nil, "ARTWORK", "GameFontNormal")
+    langLbl:SetPoint("TOPLEFT", panel, "TOPLEFT", 16, bottomY - 6)
+    langLbl:SetText("|cffE5B842" .. (L["SET_LANGUAGE"] or "Interface Language") .. ":|r")
+    local langDD = CreateLanguageDropdown(panel, 195)
+    langDD:SetPoint("LEFT", langLbl, "RIGHT", 10, 0)
+
     local resetBtn = CreateFrame("Button", nil, panel, "UIPanelButtonTemplate")
     resetBtn:SetSize(210, 26)
-    resetBtn:SetPoint("TOPLEFT", panel, "TOPLEFT", 16, bottomY - 6)
+    resetBtn:SetPoint("TOPLEFT", panel, "TOPLEFT", 16, bottomY - 40)
     resetBtn:SetText(L["SET_RESET_POS"])
     resetBtn:SetScript("OnClick", ResetAllPositions)
 
@@ -907,7 +1405,10 @@ local function RegisterBlizzardSettingsPanel()
 
     panel:SetScript("OnShow", function()
         SyncAllSettingCheckboxes()
+        VF:ApplyFontToHierarchy(panel)
     end)
+
+    VF:ApplyFontToHierarchy(panel)
 
     if _G.Settings and _G.Settings.RegisterCanvasLayoutCategory and _G.Settings.RegisterAddOnCategory then
         local category = _G.Settings.RegisterCanvasLayoutCategory(panel, L["ADDON_TITLE"])
@@ -1239,6 +1740,7 @@ local function CreateOnboardingFrame()
     end)
 
     f:Hide()
+    VF:ApplyFontToHierarchy(f)
     onboardFrame = f
     return f
 end

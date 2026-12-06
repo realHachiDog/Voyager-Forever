@@ -8,8 +8,10 @@ VF.version = (tocVersion and tocVersion ~= "" and tocVersion) or "1.0.0"
 VF.ADDON_NAME = ADDON_NAME
 VF.PREFIX = "VYF1"
 
--- Locale initialization (defaults to client locale if available, else enUS)
+-- Locale initialization (defaults to client locale if available, else enUS; supports saved override)
+local LOCALE_FALLBACKS = { enGB = "enUS", esMX = "esES" }
 local clientLocale = (GetLocale and GetLocale()) or "enUS"
+clientLocale = LOCALE_FALLBACKS[clientLocale] or clientLocale
 local baseLocale = (VF.Locales and VF.Locales["enUS"]) or {}
 local activeLocale = (VF.Locales and VF.Locales[clientLocale]) or baseLocale
 VF.L = setmetatable({}, {
@@ -17,6 +19,120 @@ VF.L = setmetatable({}, {
         return activeLocale[k] or baseLocale[k] or k
     end,
 })
+
+function VF:GetLocale()
+    local saved = VF.db and VF.db.settings and VF.db.settings.language
+    if saved and saved ~= "" and saved ~= "AUTO" and VF.Locales and VF.Locales[saved] then
+        return saved
+    end
+    return "AUTO"
+end
+
+function VF:ApplyLocale()
+    local saved = VF.db and VF.db.settings and VF.db.settings.language
+    local code = (saved and saved ~= "" and saved ~= "AUTO") and saved or clientLocale
+    code = LOCALE_FALLBACKS[code] or code
+    activeLocale = (VF.Locales and VF.Locales[code]) or baseLocale
+end
+
+function VF:SetLocale(code)
+    if not VF.db then return end
+    VF.db.settings = VF.db.settings or {}
+    if not code or code == "" or code == "AUTO" then
+        VF.db.settings.language = "AUTO"
+    elseif VF.Locales and VF.Locales[code] then
+        VF.db.settings.language = code
+    end
+    self:ApplyLocale()
+end
+
+-- ============================================================================
+-- Bundled Unicode Font (ő, ű, á, é, etc.) + Zero-Stutter Cold-Boot Pre-warming
+-- Skips CJK locales (koKR, zhCN, zhTW) so they keep their native CJK font.
+-- ============================================================================
+VF.FONT_PATH = "Interface\\AddOns\\VoyagerForever\\Media\\Fonts\\VF_Font.ttf"
+local CJK_LOCALES = { koKR = true, zhCN = true, zhTW = true }
+
+function VF:ShouldUseCustomFont()
+    local saved = VF.db and VF.db.settings and VF.db.settings.language
+    local code = (saved and saved ~= "" and saved ~= "AUTO") and saved or clientLocale
+    return not CJK_LOCALES[code]
+end
+
+local function PrewarmVoyagerFont()
+    if not VF:ShouldUseCustomFont() then return end
+    local parent = UIParent or WorldFrame
+    if not parent then return end
+    local dummy = VF._fontPrewarmDummy
+    if not dummy then
+        if parent.CreateFontString then
+            dummy = parent:CreateFontString(nil, "BACKGROUND")
+        else
+            local f = CreateFrame("Frame", "VoyagerFontPrewarmFrame", UIParent)
+            f:SetSize(1, 1)
+            dummy = f:CreateFontString(nil, "BACKGROUND")
+        end
+        VF._fontPrewarmDummy = dummy
+    end
+    if dummy then
+        dummy:SetSize(1, 1)
+        dummy:SetPoint("BOTTOMLEFT", parent, "BOTTOMLEFT", -10, -10)
+        dummy:SetAlpha(0)
+        dummy:SetFont(VF.FONT_PATH, 11, "")
+        dummy:SetText("AaÁáEeÉéIiÍíOoÓóÖöŐőUuÚúÜüŰű0123456789")
+    end
+end
+pcall(PrewarmVoyagerFont)
+local prewarmEv = CreateFrame("Frame")
+prewarmEv:RegisterEvent("PLAYER_LOGIN")
+prewarmEv:SetScript("OnEvent", function(self)
+    pcall(PrewarmVoyagerFont)
+    self:UnregisterAllEvents()
+end)
+
+function VF:ApplyFont(fs, sizeOverride, flagsOverride)
+    if not fs or not fs.SetFont or not self:ShouldUseCustomFont() then return end
+    local oldText = fs.GetText and fs:GetText()
+    local curFont, s, f = fs:GetFont()
+    local finalSize = (sizeOverride and sizeOverride > 0) and sizeOverride or ((type(s) == "number" and s >= 8) and s or 11)
+    local finalFlags = flagsOverride or (type(f) == "string" and f) or ""
+    if not curFont or string.lower(curFont) ~= string.lower(self.FONT_PATH) then
+        local ok = fs:SetFont(self.FONT_PATH, finalSize, finalFlags)
+        if not ok then
+            fs:SetFont(STANDARD_TEXT_FONT or "Fonts\\FRIZQT__.TTF", finalSize, finalFlags)
+        end
+        if oldText and oldText ~= "" and fs.SetText then
+            fs:SetText("")
+            fs:SetText(oldText)
+        end
+    end
+end
+
+function VF:ApplyFontToHierarchy(rootFrame)
+    if not rootFrame or not self:ShouldUseCustomFont() then return end
+    local function walk(f)
+        if not f then return end
+        if f.GetObjectType and f:GetObjectType() == "EditBox" and f.SetFont then
+            self:ApplyFont(f)
+        end
+        if f.GetRegions then
+            local regions = { f:GetRegions() }
+            for i = 1, #regions do
+                local r = regions[i]
+                if r and r.GetObjectType and r:GetObjectType() == "FontString" then
+                    self:ApplyFont(r)
+                end
+            end
+        end
+        if f.GetChildren then
+            local children = { f:GetChildren() }
+            for i = 1, #children do
+                walk(children[i])
+            end
+        end
+    end
+    pcall(walk, rootFrame)
+end
 
 function VF:Print(msg)
     if DEFAULT_CHAT_FRAME and DEFAULT_CHAT_FRAME.AddMessage then
@@ -196,6 +312,29 @@ SlashCmdList["VOYAGERFOREVER"] = function(msg)
             VF.db.settings.debug = not VF.db.settings.debug
             VF:Print("Debug mode: " .. tostring(VF.db.settings.debug))
         end
+    elseif string.sub(cmd, 1, 6) == "season" then
+        local arg = string.lower(strtrim(string.sub(msg or "", 7)))
+        local valid = { winter = true, spring = true, summer = true, autumn = true, off = true, auto = true }
+        if arg == "" then
+            -- Cycle through the 4 themes for quick visual preview
+            local order = { "winter", "spring", "summer", "autumn", "off" }
+            local cur = VF._debugSeasonOverride or "auto"
+            local nextIdx = 1
+            for i, k in ipairs(order) do
+                if k == cur then nextIdx = (i % #order) + 1; break end
+            end
+            arg = order[nextIdx]
+        end
+        if not valid[arg] then
+            VF:Print("Usage: /vf season [winter|spring|summer|autumn|auto|off]")
+            return
+        end
+        VF._debugSeasonOverride = arg
+        if VF.TimetableCard then
+            if VF.TimetableCard.Show then VF.TimetableCard:Show() end
+            if VF.TimetableCard.ApplySeasonEffect then VF.TimetableCard:ApplySeasonEffect(arg) end
+        end
+        VF:Print("Seasonal effect preview: |cffE5B842" .. arg .. "|r")
     elseif VF.ENABLE_POLY_DEV_TOOL and string.sub(cmd, 1, 4) == "poly" then
         -- TEMPORARY DEV TOOL: 4-corner pier polygon recorder (remove once all piers are mapped)
         local arg = strtrim(string.sub(msg or "", 5))

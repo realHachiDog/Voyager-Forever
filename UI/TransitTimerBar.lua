@@ -57,6 +57,7 @@ local function CreateSubBar(parent, idx)
     sf.fadeOutAnim = fo
 
     sf:Hide()
+    VF:ApplyFontToHierarchy(sf)
     extraBars[idx] = sf
     return sf
 end
@@ -179,6 +180,7 @@ local function CreateBarFrame()
     f.fadeOutAnim = fadeOut
 
     f:Hide()
+    VF:ApplyFontToHierarchy(f)
     barFrame = f
     return f
 end

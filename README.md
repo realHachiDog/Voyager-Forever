@@ -32,7 +32,7 @@ Voyager: Forever brings real-time arrival/departure countdowns, pier-accurate do
 - **OpenMapAPI v5 Integration:** Injects live 1-second ticking timetables directly into OpenMap's Boat, Zeppelin, and Airship hover tooltips, plus adds a star-able **City Timetable** toggle to OpenMap's Show menu.
 - **Fully Modular Settings Panel:** Available in both **Blizzard Settings → AddOns → Voyager: Forever** and `Ctrl+Click` / `/vf settings`. Every single feature (Timer Bar, Dock Auto-Show, Untimed Bar, Tram Pill, Flight Timer, Flight Map ETA, World Map Pins, OpenMap Tooltips, Minimap Pier Badges, Tram Minimap Tracks, Map/Minimap Buttons, P2P Sync, and Passive External Sync) can be toggled independently.
 - **First-Run Welcome Wizard:** Choose between **Boats & Tram Only**, **Full Voyager (All)**, or **Flight Timer Only** on first login (`/vf welcome` anytime).
-- **3 Full Locales:** English (`enUS`), Hungarian (`huHU`), and German (`deDE`).
+- **11 Full Locales + In-Game Language Switcher:** English (`enUS`/`enGB`), Hungarian (`huHU`), German (`deDE`), French (`frFR`), Spanish (`esES`/`esMX`), Italian (`itIT`), Portuguese (`ptBR`), Russian (`ruRU`), Korean (`koKR`), Simplified Chinese (`zhCN`), and Traditional Chinese (`zhTW`) — auto-detected from your game client or manually selectable in Settings.
 
 ---
 
