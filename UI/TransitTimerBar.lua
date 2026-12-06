@@ -184,8 +184,24 @@ local function CreateBarFrame()
 end
 
 function Bar:UpdateMulti(items)
-    if VF.db and VF.db.settings and VF.db.settings.showTimerBar == false then return end
     if not items or #items == 0 then return end
+    local s = (VF.db and VF.db.settings) or {}
+    local first = items[1]
+    if first.kind == "flight" then
+        if s.showFlightTimer == false then
+            self:Hide()
+            return
+        end
+    else
+        if s.showTimerBar == false then
+            self:Hide()
+            return
+        end
+        if not first.isRiding and s.showDockCountdown == false then
+            self:Hide()
+            return
+        end
+    end
     local f = CreateBarFrame()
 
     -- Smoothly fade out any extra stacked bars no longer needed (e.g. stepping from Main Pier onto a Branch)
@@ -201,7 +217,6 @@ function Bar:UpdateMulti(items)
     end
 
     -- Primary bar (item #1)
-    local first = items[1]
     ApplyBarVisuals(f, first)
 
     -- Extra stacked bars (items #2..N, e.g. Auberdine 3-boat pier!)
@@ -217,7 +232,7 @@ function Bar:UpdateMulti(items)
         end
     end
 
-    if #items == 1 and first.subPillText and first.subPillText ~= "" then
+    if #items == 1 and first.subPillText and first.subPillText ~= "" and s.showTramPlatformPill ~= false then
         if first.subPillIsSwap then
             f.pill:SetBackdropBorderColor(0.96, 0.30, 0.30, 0.85)
             f.pill.text:SetText("|cffF56565" .. first.subPillText .. "|r")
@@ -581,7 +596,7 @@ local function EnsureHubMinimapOverlay()
         if acc < 0.12 then return end
         acc = 0
 
-        if VF.db and VF.db.settings and VF.db.settings.showTramMinimapTracks == false then
+        if VF.db and VF.db.settings and VF.db.settings.showMinimapPierBadges == false then
             for i = 1, #hubBadges do hubBadges[i]:Hide() end
             return
         end
@@ -783,5 +798,7 @@ local function EnsurePolyMinimapPreview()
 end
 
 VF:RegisterGameEvent("PLAYER_LOGIN", function()
-    EnsurePolyMinimapPreview()
+    if VF.ENABLE_POLY_DEV_TOOL then
+        EnsurePolyMinimapPreview()
+    end
 end)

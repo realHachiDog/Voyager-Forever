@@ -134,6 +134,8 @@ function VF:Emit(event, ...)
     end
 end
 
+VF.ENABLE_POLY_DEV_TOOL = false -- Dev-only pier polygon recorder (/vf poly); keep false in release builds
+
 -- Slash Commands (/vf and /voyager)
 SLASH_VOYAGERFOREVER1 = "/vf"
 SLASH_VOYAGERFOREVER2 = "/voyager"
@@ -150,6 +152,10 @@ SlashCmdList["VOYAGERFOREVER"] = function(msg)
     elseif cmd == "settings" or cmd == "config" or cmd == "options" then
         if VF.Settings and VF.Settings.Toggle then
             VF.Settings:Toggle()
+        end
+    elseif cmd == "welcome" or cmd == "wizard" or cmd == "onboarding" then
+        if VF.Onboarding and VF.Onboarding.Show then
+            VF.Onboarding:Show()
         end
     elseif cmd == "status" then
         local count, fresh, stale = 0, 0, 0
@@ -190,7 +196,7 @@ SlashCmdList["VOYAGERFOREVER"] = function(msg)
             VF.db.settings.debug = not VF.db.settings.debug
             VF:Print("Debug mode: " .. tostring(VF.db.settings.debug))
         end
-    elseif string.sub(cmd, 1, 4) == "poly" then
+    elseif VF.ENABLE_POLY_DEV_TOOL and string.sub(cmd, 1, 4) == "poly" then
         -- TEMPORARY DEV TOOL: 4-corner pier polygon recorder (remove once all piers are mapped)
         local arg = strtrim(string.sub(msg or "", 5))
         local lowArg = string.lower(arg)

@@ -1,17 +1,12 @@
 ### Voyager: Forever — v1.0.0
 
-- **Initial Release:** Standalone, zero-dependency, 100% invisible P2P live timetable synchronization for **World of Warcraft: Forever (`16001`)**.
-- **Covered Transports:** All Classic & Forever Boats, Zeppelins, Airships (Valanaar Skydocks), and dual-track Deeprun Tram (with automatic sister-track seeding).
-- **v1.6 Epidemic Gossip Engine (`VYF1`):**
-  - 100% invisible communication over `GUILD`, `PARTY`/`RAID`, `YELL` (~300 yd), `WHISPER`, and `BNSendGameData` (cross-faction & cross-layer bridge).
-  - Account-wide Shared DB for zero-packet Alt sync on the same ruleset.
-  - 3-Tier Trust Hierarchy (Local Tier 1 with 45m decay, Guild/BNet Tier 2, Public Tier 3 with 2-peer `VERIFIED` quorum & 4-peer emergency post-restart override).
-  - Trickle `k = 2` on all `YELL` hops, Pending-Set Delta Coalescing, Contention-Based Geographic Relay (3-hop capital waves), and Echo-Confirmed Store-Carry-Forward for isolated docks (Durotar/Tirisfal Zeppelin towers & Stormwind Harbor).
-  - 2-hour hard TTL (`FRESH` / `STALE` / `EXPIRED`), Silent Drift Zeroing (`>= 20 min` newer), and `/vf drift` millisecond period-calibration telemetry.
-  - 6 hard transport-layer Circuit Breakers making broadcast storms and infinite loops physically impossible.
-- **UI & Map Integrations:**
-  - Draggable **City Timetable Card** with live 1s countdowns, walking/mounted ETA, catchability badges, and sighting freshness age.
-  - Smooth **Ride & Dock Timer Bar** with **Deeprun Tram Platform Status Pill** (Track 1 / Track 2 swap warning).
-  - **OpenMapAPI v5 Integration** (live 1s ticking timetables inside OpenMap Boat/Zeppelin hover tooltips + Show-menu toggle) and native Blizzard World Map dock pins fallback.
-- **Public Lua API (`_G.VoyagerForeverAPI` v1):** Strictly read-only facade with shallow-copied returns and `RegisterCallback` / `UnregisterCallback` for WeakAuras and companion addons.
-- **Full Localization:** English (`enUS`), Hungarian (`huHU`), and German (`deDE`).
+Initial public release of **Voyager: Forever** — standalone, zero-dependency, live P2P boat, zeppelin, airship, Deeprun Tram, and Flight Master timetables for **World of Warcraft: Forever (`16001`)**.
+
+#### Highlights
+- **Live City & World Timetables (`/vf`, `/vf all`):** Local zone-aware timetable with walking/mount catchability ETA, categorized World Timetable, dynamic Deeprun Tram `(Track 1) / (Track 2)` labels, `On board!` status, and explanatory measurement-age tooltips (`< 45m` Fresh, `45–120m` Estimate, `2h` hard TTL).
+- **Pier-Accurate Stacked Timer Bars:** Custom-mapped multi-point pier and tower polygons across Eastern Kingdoms, Kalimdor, and Valanaar Skydocks with smooth GPU Fade-In/Fade-Out animations, multi-route stacking, Deeprun Tram Platform Status Pill, and numbered Minimap Pier Badges (`1 / 2 / 3`) with live ticking tooltips.
+- **Standalone Flight Master Timer & Map ETA:** Smooth fade-in/out flight countdown bar, Dijkstra multi-hop duration estimation, automatic per-route flight-time learning, and zero-taint Flight Map hover ETA tooltips.
+- **Invisible P2P Epidemic Gossip (`VYF1`) + Passive Compatibility:** Background schedule sharing across `GUILD`, `PARTY`, `RAID`, `INSTANCE_CHAT`, Battle.net (`BNSendGameData` with ruleset isolation), and proximity `YELL` (with 3-tier trust, multi-peer quorum, 6 circuit breakers, and Echo-Confirmed Store-Carry-Forward), plus 100% passive read-only harvesting from **Polestar** (`PolestarT1`) and **Guild Ledger: Forever** (`GLF2`).
+- **World Map & OpenMapAPI v5 Integration:** Native Blizzard World Map dock pins (auto-yielding to OpenMap), live 1-second ticking timetables injected into OpenMap Boat/Zeppelin/Airship tooltips, and a star-able OpenMap Show menu toggle.
+- **Modular Settings & First-Run Welcome Wizard:** 15 independent feature toggles organized into 4 sections (including a P2P Sync Danger Zone confirmation) inside both **Blizzard Settings → AddOns** and `/vf settings`, plus a 3-mode Welcome Wizard (`/vf welcome`).
+- **Localization & Public API:** Full English (`enUS`), Hungarian (`huHU`), and German (`deDE`) localization and strictly read-only `_G.VoyagerForeverAPI` v1.

@@ -168,10 +168,47 @@ local function CreateCardFrame()
     return f
 end
 
+local function ShowRowAgeTooltip(self)
+    local d = self._tipData
+    if not d or not GameTooltip then return end
+    local L = VF.L
+    GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+    GameTooltip:SetText("|cffE5B842" .. (d.title or "") .. "|r", 1, 1, 1)
+    if d.isTimed and d.ageSec then
+        local mins = math.floor(d.ageSec / 60)
+        local ageLabel = (mins < 1 and L["AGE_JUST_NOW"])
+            or (d.ageSec >= 2700 and string.format(L["AGE_STALE_FMT"], mins) or string.format(L["AGE_FRESH_FMT"], mins))
+        local tierLabel = (d.tier == 1 and L["TIER_LOCAL"]) or (d.tier == 2 and L["TIER_TRUSTED"]) or L["TIER_PUBLIC"]
+        local ageColor = (d.ageSec >= 2700) and "|cffF6AD55" or "|cff38D975"
+        GameTooltip:AddLine(string.format("%s%s|r  |cff94A3B8(%s)|r", ageColor, ageLabel, tierLabel))
+        GameTooltip:AddLine(" ")
+        GameTooltip:AddLine("|cffE5B842" .. (L["AGE_TIP_TITLE"] or "Measurement Age & Accuracy") .. "|r")
+        if d.ageSec >= 2700 then
+            GameTooltip:AddLine(L["AGE_TIP_STALE"] or "", 0.96, 0.72, 0.40, true)
+        else
+            GameTooltip:AddLine(L["AGE_TIP_FRESH"] or "", 0.45, 0.90, 0.60, true)
+        end
+        GameTooltip:AddLine(L["AGE_TIP_TTL"] or "", 0.78, 0.84, 0.92, true)
+    else
+        GameTooltip:AddLine(L["AGE_TIP_UNTIMED"] or "", 0.72, 0.78, 0.86, true)
+    end
+    GameTooltip:Show()
+end
+
+local function HideRowAgeTooltip()
+    if GameTooltip then GameTooltip:Hide() end
+end
+
 local function GetOrCreateLocalRow(index)
     if localRows[index] then return localRows[index] end
     local row = CreateFrame("Frame", nil, cardFrame, "BackdropTemplate")
     row:SetSize(LOCAL_WIDTH - 16, ROW_HEIGHT - 4)
+    row:EnableMouse(true)
+    row:SetScript("OnEnter", ShowRowAgeTooltip)
+    row:SetScript("OnLeave", HideRowAgeTooltip)
+    row:SetScript("OnMouseUp", function(_, btn)
+        if btn == "RightButton" then cardFrame:Hide() end
+    end)
     row:SetBackdrop({
         bgFile   = "Interface\\Buttons\\WHITE8x8",
         edgeFile = "Interface\\Buttons\\WHITE8x8",
@@ -212,6 +249,12 @@ local function GetOrCreateAllEntry(index)
     if allEntries[index] then return allEntries[index] end
     local row = CreateFrame("Frame", nil, cardFrame.allContent, "BackdropTemplate")
     row:SetSize(ALL_WIDTH - 40, ALL_ROW_H)
+    row:EnableMouse(true)
+    row:SetScript("OnEnter", ShowRowAgeTooltip)
+    row:SetScript("OnLeave", HideRowAgeTooltip)
+    row:SetScript("OnMouseUp", function(_, btn)
+        if btn == "RightButton" then cardFrame:Hide() end
+    end)
     row.bg = row:CreateTexture(nil, "BACKGROUND")
     row.bg:SetAllPoints()
 
@@ -255,6 +298,7 @@ local function RefreshAllMode()
             hdr.bg:SetColorTexture(0.11, 0.14, 0.22, 0.90)
             hdr.leftFS:SetText(cat.color .. L[cat.labelKey] .. "|r")
             hdr.rightFS:SetText("")
+            hdr._tipData = nil
             hdr:Show()
             y = y - CAT_HDR_H - 2
 
@@ -272,7 +316,13 @@ local function RefreshAllMode()
                     row.bg:SetColorTexture(0.08, 0.10, 0.16, (idx % 2 == 0) and 0.72 or 0.45)
 
                     local isOnBoard = VF.Transit and (VF.Transit.activeRideServiceId == tr.id)
-                    local arrSec, depSec, isTimed, _, bestRouteId, ageSec = VF.Transit:GetNextArrival(tr.id, d.side)
+                    local arrSec, depSec, isTimed, tier, bestRouteId, ageSec = VF.Transit:GetNextArrival(tr.id, d.side)
+                    row._tipData = {
+                        title   = string.format("%s -> %s", d.from, d.to),
+                        isTimed = isTimed,
+                        ageSec  = ageSec,
+                        tier    = tier,
+                    }
 
                     local trackTag = ""
                     if tr.kind == "tram" and isTimed and bestRouteId then
@@ -345,6 +395,12 @@ function Card:Refresh()
             trackTag = " |cffE5B842" .. strtrim(tLabel) .. "|r"
         end
         row.routeTitle:SetText(string.format("|cffE5B842%s|r -> |cffFFFFFF%s|r%s", kindLabel, item.to or "", trackTag))
+        row._tipData = {
+            title   = string.format("%s -> %s", item.from or kindLabel, item.to or ""),
+            isTimed = item.isTimed,
+            ageSec  = item.ageSec,
+            tier    = item.tier,
+        }
 
         if item.isTimed then
             if item.isBoarding then
@@ -500,7 +556,7 @@ local function CreateMinimapButton()
 end
 
 -- ============================================================================
--- Compact Settings Panel (Ctrl+Click on Map/Minimap button or /vf settings)
+-- Categorized Modular Settings Panel (Ctrl+Click / /vf settings)
 -- + Native Blizzard Settings -> AddOns ("Kiegészítők") Canvas Panel
 -- ============================================================================
 VF.Settings = {}
@@ -509,29 +565,98 @@ local settingsFrame = nil
 local settingsChecks = {}
 local blizzSettingsChecks = {}
 
-local SETTING_DEFS = {
-    { key = "showTimerBar",          labelKey = "SET_TIMER_BAR",      onChange = function(v) if not v and VF.TimerBar then VF.TimerBar:Hide() end end },
-    { key = "showFlightTimer",       labelKey = "SET_FLIGHT_TIMER",   onChange = function(v) if not v and VF.TimerBar and UnitOnTaxi and UnitOnTaxi("player") then VF.TimerBar:Hide() end end },
-    { key = "showTramMinimapTracks", labelKey = "SET_TRAM_MINIMAP" },
-    { key = "showWorldMapPins",      labelKey = "SET_WORLD_MAP_PINS", onChange = function() if VF.WorldMapPins then VF.WorldMapPins:Refresh() end end },
-    { key = "showWorldMapButton",    labelKey = "SET_WORLD_MAP_BTN",  onChange = function() if VF.WorldMapPins and VF.WorldMapPins.RefreshButton then VF.WorldMapPins.RefreshButton() end end },
-    { key = "showMinimapButton",     labelKey = "SET_MINIMAP_BTN",    onChange = function(v) if minimapBtn then if v then minimapBtn:Show() else minimapBtn:Hide() end end end },
+local SETTING_SECTIONS = {
+    {
+        col = 1,
+        titleKey = "SET_SEC_TIMERS",
+        items = {
+            { key = "showTimerBar",         labelKey = "SET_TIMER_BAR",      tipKey = "SET_TIMER_BAR_TIP",      default = true,
+              onChange = function(v) if not v and VF.TimerBar and not (UnitOnTaxi and UnitOnTaxi("player")) then VF.TimerBar:Hide() end end },
+            { key = "showDockCountdown",    labelKey = "SET_DOCK_TIMER",     tipKey = "SET_DOCK_TIMER_TIP",     default = true,
+              onChange = function(v) if not v and VF.TimerBar and VF.Transit and not VF.Transit.activeRideServiceId and not (UnitOnTaxi and UnitOnTaxi("player")) then VF.TimerBar:Hide() end end },
+            { key = "showUntimedBar",       labelKey = "SET_UNTIMED_BAR",    tipKey = "SET_UNTIMED_BAR_TIP",    default = false },
+            { key = "showTramPlatformPill", labelKey = "SET_TRAM_PILL",      tipKey = "SET_TRAM_PILL_TIP",      default = true },
+            { key = "showFlightTimer",      labelKey = "SET_FLIGHT_TIMER",   tipKey = "SET_FLIGHT_TIMER_TIP",   default = true,
+              onChange = function(v) if not v and VF.TimerBar and UnitOnTaxi and UnitOnTaxi("player") then VF.TimerBar:Hide() end end },
+            { key = "showFlightTooltip",    labelKey = "SET_FLIGHT_TOOLTIP", tipKey = "SET_FLIGHT_TOOLTIP_TIP", default = true },
+        },
+    },
+    {
+        col = 1,
+        titleKey = "SET_SEC_UI",
+        items = {
+            { key = "showWorldMapButton",   labelKey = "SET_WORLD_MAP_BTN",  tipKey = "SET_WORLD_MAP_BTN_TIP",  default = true,
+              onChange = function() if VF.WorldMapPins and VF.WorldMapPins.RefreshButton then VF.WorldMapPins.RefreshButton() end end },
+            { key = "showMinimapButton",    labelKey = "SET_MINIMAP_BTN",    tipKey = "SET_MINIMAP_BTN_TIP",    default = true,
+              onChange = function(v) if minimapBtn then if v then minimapBtn:Show() else minimapBtn:Hide() end end end },
+            { key = "showTimetableOnLogin", labelKey = "SET_SHOW_ON_LOGIN",  tipKey = "SET_SHOW_ON_LOGIN_TIP",  default = false },
+        },
+    },
+    {
+        col = 2,
+        titleKey = "SET_SEC_MAPS",
+        items = {
+            { key = "showWorldMapPins",      labelKey = "SET_WORLD_MAP_PINS",   tipKey = "SET_WORLD_MAP_PINS_TIP",   default = true,
+              onChange = function() if VF.WorldMapPins then VF.WorldMapPins:Refresh() end end },
+            { key = "showOpenMapTooltips",   labelKey = "SET_OPENMAP_TOOLTIPS", tipKey = "SET_OPENMAP_TOOLTIPS_TIP", default = true },
+            { key = "showMinimapPierBadges", labelKey = "SET_MINIMAP_PIERS",    tipKey = "SET_MINIMAP_PIERS_TIP",    default = true },
+            { key = "showTramMinimapTracks", labelKey = "SET_TRAM_MINIMAP",     tipKey = "SET_TRAM_MINIMAP_TIP",     default = true },
+        },
+    },
+    {
+        col = 2,
+        titleKey = "SET_SEC_SYNC",
+        isDangerZone = true,
+        warnKey = "SET_SYNC_WARN_INLINE",
+        items = {
+            { key = "enableP2PSync",         labelKey = "SET_P2P_SYNC",         tipKey = "SET_P2P_SYNC_TIP",         confirmDisableKey = "SET_SYNC_CONFIRM_P2P", default = true },
+            { key = "enableExternalHarvest", labelKey = "SET_EXTERNAL_HARVEST", tipKey = "SET_EXTERNAL_HARVEST_TIP", confirmDisableKey = "SET_SYNC_CONFIRM_EXT", default = true },
+        },
+    },
 }
 
+local function GetSettingValue(def)
+    local s = VF.db and VF.db.settings
+    if s and s[def.key] ~= nil then
+        return s[def.key] and true or false
+    end
+    return def.default ~= false
+end
+
 local function SyncAllSettingCheckboxes()
-    local s = (VF.db and VF.db.settings) or {}
-    for _, def in ipairs(SETTING_DEFS) do
-        local val = (s[def.key] ~= false)
-        if settingsChecks[def.key] then
-            settingsChecks[def.key]:SetChecked(val)
-        end
-        if blizzSettingsChecks[def.key] then
-            blizzSettingsChecks[def.key]:SetChecked(val)
+    for _, sec in ipairs(SETTING_SECTIONS) do
+        for _, def in ipairs(sec.items) do
+            local val = GetSettingValue(def)
+            if settingsChecks[def.key] then
+                settingsChecks[def.key]:SetChecked(val)
+            end
+            if blizzSettingsChecks[def.key] then
+                blizzSettingsChecks[def.key]:SetChecked(val)
+            end
         end
     end
 end
 
-local function ApplySettingToggle(def, checked)
+local function ApplySettingToggle(def, checked, bypassConfirm)
+    if (not checked) and (not bypassConfirm) and def.confirmDisableKey and StaticPopupDialogs and StaticPopup_Show then
+        -- Revert checkbox until user explicitly confirms in the Danger Zone popup
+        SyncAllSettingCheckboxes()
+        local L = VF.L
+        StaticPopupDialogs["VOYAGER_CONFIRM_DISABLE_SYNC"] = {
+            text = "|cffF56565" .. (L[def.labelKey] or def.key) .. "|r\n\n" .. (L[def.confirmDisableKey] or ""),
+            button1 = L["BTN_DISABLE_ANYWAY"] or "Disable Anyway",
+            button2 = L["BTN_KEEP_ENABLED"] or "Keep Enabled",
+            OnAccept = function(_, data)
+                if data then ApplySettingToggle(data, false, true) end
+            end,
+            timeout = 0,
+            whileDead = true,
+            hideOnEscape = true,
+            preferredIndex = 3,
+        }
+        StaticPopup_Show("VOYAGER_CONFIRM_DISABLE_SYNC", nil, nil, def)
+        return
+    end
     if VF.db and VF.db.settings then
         VF.db.settings[def.key] = checked
     end
@@ -547,11 +672,119 @@ local function ResetAllPositions()
     VF:Print(VF.L["CMD_RESET_DONE"])
 end
 
+local function AttachSettingTooltip(widget, def)
+    if not def.tipKey then return end
+    widget:SetScript("OnEnter", function(self)
+        if not GameTooltip then return end
+        local L = VF.L
+        GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+        GameTooltip:SetText("|cffE5B842" .. (L[def.labelKey] or def.key) .. "|r", 1, 1, 1)
+        GameTooltip:AddLine(L[def.tipKey] or "", 0.85, 0.90, 0.95, true)
+        GameTooltip:Show()
+    end)
+    widget:SetScript("OnLeave", function()
+        if GameTooltip then GameTooltip:Hide() end
+    end)
+end
+
+local function PopulateCategorizedSettings(parent, checkMap, startY, col1X, col2X, colW, rowH, cbSize, labelFont)
+    local L = VF.L
+    local colY = { [1] = startY, [2] = startY }
+
+    for _, sec in ipairs(SETTING_SECTIONS) do
+        local c = sec.col
+        local x = (c == 1) and col1X or col2X
+        local y = colY[c]
+
+        -- Danger Zone subtle crimson backdrop card
+        local secStartY = y
+        if sec.isDangerZone then
+            local dzH = 26 + (#sec.items * rowH) + (sec.warnKey and 26 or 6)
+            local dzBg = CreateFrame("Frame", nil, parent, "BackdropTemplate")
+            dzBg:SetPoint("TOPLEFT", parent, "TOPLEFT", x - 6, secStartY + 4)
+            dzBg:SetSize(colW + 12, dzH)
+            dzBg:SetBackdrop({
+                bgFile   = "Interface\\Buttons\\WHITE8x8",
+                edgeFile = "Interface\\Buttons\\WHITE8x8",
+                edgeSize = 1,
+            })
+            dzBg:SetBackdropColor(0.22, 0.06, 0.06, 0.35)
+            dzBg:SetBackdropBorderColor(0.85, 0.25, 0.25, 0.55)
+            dzBg:SetFrameLevel(math.max(1, parent:GetFrameLevel()))
+        end
+
+        -- Section Header
+        local secTitle = parent:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+        secTitle:SetPoint("TOPLEFT", parent, "TOPLEFT", x, y)
+        if sec.isDangerZone then
+            secTitle:SetText("|cffF56565! " .. string.upper(L[sec.titleKey] or "") .. "|r")
+        else
+            secTitle:SetText("|cffE5B842" .. string.upper(L[sec.titleKey] or "") .. "|r")
+        end
+
+        local secLine = parent:CreateTexture(nil, "ARTWORK")
+        secLine:SetHeight(1)
+        secLine:SetPoint("TOPLEFT", parent, "TOPLEFT", x, y - 16)
+        secLine:SetWidth(colW)
+        if sec.isDangerZone then
+            secLine:SetColorTexture(0.90, 0.30, 0.30, 0.45)
+        else
+            secLine:SetColorTexture(0.85, 0.68, 0.25, 0.35)
+        end
+
+        y = y - 22
+
+        for _, def in ipairs(sec.items) do
+            local cb = CreateFrame("CheckButton", nil, parent, "UICheckButtonTemplate")
+            cb:SetSize(cbSize, cbSize)
+            cb:SetPoint("TOPLEFT", parent, "TOPLEFT", x, y)
+
+            local lbl = parent:CreateFontString(nil, "OVERLAY", labelFont)
+            lbl:SetPoint("LEFT", cb, "RIGHT", 4, 0)
+            lbl:SetWidth(colW - cbSize - 8)
+            lbl:SetJustifyH("LEFT")
+            lbl:SetWordWrap(false)
+            lbl:SetText(L[def.labelKey] or def.key)
+
+            -- Transparent hit area covering both checkbox and label for easy clicking & hover tooltip
+            local hit = CreateFrame("Button", nil, parent)
+            hit:SetPoint("LEFT", cb, "RIGHT", 0, 0)
+            hit:SetSize(colW - cbSize - 4, cbSize)
+            hit:SetScript("OnClick", function()
+                cb:Click()
+            end)
+
+            cb:SetScript("OnClick", function(self)
+                ApplySettingToggle(def, self:GetChecked() and true or false)
+            end)
+
+            AttachSettingTooltip(cb, def)
+            AttachSettingTooltip(hit, def)
+
+            checkMap[def.key] = cb
+            y = y - rowH
+        end
+
+        if sec.warnKey and L[sec.warnKey] then
+            local warnFS = parent:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+            warnFS:SetPoint("TOPLEFT", parent, "TOPLEFT", x + 2, y - 2)
+            warnFS:SetWidth(colW - 4)
+            warnFS:SetJustifyH("LEFT")
+            warnFS:SetText("|cffF6AD55" .. L[sec.warnKey] .. "|r")
+            y = y - 24
+        end
+
+        colY[c] = y - 12
+    end
+
+    return math.min(colY[1], colY[2])
+end
+
 local function CreateSettingsFrame()
     if settingsFrame then return settingsFrame end
     local L = VF.L
     local f = CreateFrame("Frame", "VoyagerForeverSettingsFrame", UIParent, "BackdropTemplate")
-    f:SetSize(320, 268)
+    f:SetSize(610, 424)
     f:SetPoint("CENTER", UIParent, "CENTER", 0, 40)
     f:SetFrameStrata("DIALOG")
     f:SetClampedToScreen(true)
@@ -563,7 +796,7 @@ local function CreateSettingsFrame()
         edgeFile = "Interface\\Buttons\\WHITE8x8",
         edgeSize = 1,
     })
-    f:SetBackdropColor(0.06, 0.08, 0.12, 0.96)
+    f:SetBackdropColor(0.06, 0.08, 0.12, 0.97)
     f:SetBackdropBorderColor(0.85, 0.68, 0.25, 0.85)
     f:SetScript("OnDragStart", function(self) self:StartMoving() end)
     f:SetScript("OnDragStop", function(self) self:StopMovingOrSizing() end)
@@ -571,39 +804,32 @@ local function CreateSettingsFrame()
     local hdr = f:CreateTexture(nil, "ARTWORK")
     hdr:SetPoint("TOPLEFT", 1, -1)
     hdr:SetPoint("TOPRIGHT", -1, -1)
-    hdr:SetHeight(28)
+    hdr:SetHeight(30)
     hdr:SetColorTexture(0.10, 0.13, 0.20, 0.96)
 
     local title = f:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-    title:SetPoint("LEFT", hdr, "LEFT", 10, 0)
-    title:SetText("|cffE5B842" .. L["SETTINGS_TITLE"] .. "|r")
+    title:SetPoint("LEFT", hdr, "LEFT", 12, 0)
+    title:SetText("|cffE5B842" .. L["SETTINGS_TITLE"] .. "|r  |cff94A3B8v" .. (VF.VERSION or "1.0.0") .. "|r")
 
     local closeBtn = CreateFrame("Button", nil, f)
     closeBtn:SetSize(22, 22)
-    closeBtn:SetPoint("RIGHT", hdr, "RIGHT", -5, 0)
+    closeBtn:SetPoint("RIGHT", hdr, "RIGHT", -6, 0)
     local closeTxt = closeBtn:CreateFontString(nil, "OVERLAY", "GameFontNormal")
     closeTxt:SetPoint("CENTER")
     closeTxt:SetText("|cffA0AEC0x|r")
     closeBtn:SetScript("OnClick", function() f:Hide() end)
 
-    local y = -38
-    for _, def in ipairs(SETTING_DEFS) do
-        local cb = CreateFrame("CheckButton", nil, f, "UICheckButtonTemplate")
-        cb:SetSize(24, 24)
-        cb:SetPoint("TOPLEFT", f, "TOPLEFT", 12, y)
-        local lbl = f:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-        lbl:SetPoint("LEFT", cb, "RIGHT", 4, 0)
-        lbl:SetText(L[def.labelKey])
-        cb:SetScript("OnClick", function(self)
-            ApplySettingToggle(def, self:GetChecked() and true or false)
-        end)
-        settingsChecks[def.key] = cb
-        y = y - 30
-    end
+    local sub = f:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    sub:SetPoint("TOPLEFT", f, "TOPLEFT", 14, -38)
+    sub:SetPoint("TOPRIGHT", f, "TOPRIGHT", -14, -38)
+    sub:SetJustifyH("LEFT")
+    sub:SetText("|cff94A3B8" .. (L["SET_SUBTITLE"] or "") .. "|r")
+
+    PopulateCategorizedSettings(f, settingsChecks, -62, 14, 314, 282, 28, 24, "GameFontHighlightSmall")
 
     local resetBtn = CreateFrame("Button", nil, f, "BackdropTemplate")
-    resetBtn:SetSize(220, 24)
-    resetBtn:SetPoint("BOTTOM", f, "BOTTOM", 0, 12)
+    resetBtn:SetSize(210, 26)
+    resetBtn:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", 76, 14)
     resetBtn:SetBackdrop({
         bgFile   = "Interface\\Buttons\\WHITE8x8",
         edgeFile = "Interface\\Buttons\\WHITE8x8",
@@ -615,6 +841,24 @@ local function CreateSettingsFrame()
     rTxt:SetPoint("CENTER")
     rTxt:SetText(L["SET_RESET_POS"])
     resetBtn:SetScript("OnClick", ResetAllPositions)
+
+    local wizBtn = CreateFrame("Button", nil, f, "BackdropTemplate")
+    wizBtn:SetSize(210, 26)
+    wizBtn:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -76, 14)
+    wizBtn:SetBackdrop({
+        bgFile   = "Interface\\Buttons\\WHITE8x8",
+        edgeFile = "Interface\\Buttons\\WHITE8x8",
+        edgeSize = 1,
+    })
+    wizBtn:SetBackdropColor(0.14, 0.12, 0.08, 0.95)
+    wizBtn:SetBackdropBorderColor(0.85, 0.68, 0.25, 0.80)
+    local wTxt = wizBtn:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    wTxt:SetPoint("CENTER")
+    wTxt:SetText("|cffE5B842" .. (L["SET_RUN_WIZARD"] or "Run Welcome Wizard") .. "|r")
+    wizBtn:SetScript("OnClick", function()
+        f:Hide()
+        if VF.Onboarding and VF.Onboarding.Show then VF.Onboarding:Show() end
+    end)
 
     f:Hide()
     settingsFrame = f
@@ -635,34 +879,31 @@ local function RegisterBlizzardSettingsPanel()
 
     local sub = panel:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
     sub:SetPoint("TOPLEFT", title, "BOTTOMLEFT", 0, -6)
-    sub:SetText("|cffA0AEC0" .. L["SETTINGS_TITLE"] .. "|r")
+    sub:SetWidth(580)
+    sub:SetJustifyH("LEFT")
+    sub:SetText("|cffA0AEC0" .. (L["SET_SUBTITLE"] or L["SETTINGS_TITLE"]) .. "|r")
 
     local div = panel:CreateTexture(nil, "ARTWORK")
     div:SetHeight(1)
-    div:SetPoint("TOPLEFT", panel, "TOPLEFT", 16, -56)
-    div:SetPoint("TOPRIGHT", panel, "TOPRIGHT", -16, -56)
+    div:SetPoint("TOPLEFT", panel, "TOPLEFT", 16, -62)
+    div:SetPoint("TOPRIGHT", panel, "TOPRIGHT", -16, -62)
     div:SetColorTexture(0.85, 0.68, 0.25, 0.35)
 
-    local y = -72
-    for _, def in ipairs(SETTING_DEFS) do
-        local cb = CreateFrame("CheckButton", nil, panel, "UICheckButtonTemplate")
-        cb:SetSize(26, 26)
-        cb:SetPoint("TOPLEFT", panel, "TOPLEFT", 16, y)
-        local lbl = panel:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
-        lbl:SetPoint("LEFT", cb, "RIGHT", 6, 0)
-        lbl:SetText(L[def.labelKey])
-        cb:SetScript("OnClick", function(self)
-            ApplySettingToggle(def, self:GetChecked() and true or false)
-        end)
-        blizzSettingsChecks[def.key] = cb
-        y = y - 34
-    end
+    local bottomY = PopulateCategorizedSettings(panel, blizzSettingsChecks, -78, 16, 316, 284, 30, 26, "GameFontHighlightSmall")
 
     local resetBtn = CreateFrame("Button", nil, panel, "UIPanelButtonTemplate")
-    resetBtn:SetSize(220, 26)
-    resetBtn:SetPoint("TOPLEFT", panel, "TOPLEFT", 18, y - 14)
+    resetBtn:SetSize(210, 26)
+    resetBtn:SetPoint("TOPLEFT", panel, "TOPLEFT", 16, bottomY - 6)
     resetBtn:SetText(L["SET_RESET_POS"])
     resetBtn:SetScript("OnClick", ResetAllPositions)
+
+    local wizBtn = CreateFrame("Button", nil, panel, "UIPanelButtonTemplate")
+    wizBtn:SetSize(210, 26)
+    wizBtn:SetPoint("LEFT", resetBtn, "RIGHT", 14, 0)
+    wizBtn:SetText(L["SET_RUN_WIZARD"] or "Run Welcome Wizard")
+    wizBtn:SetScript("OnClick", function()
+        if VF.Onboarding and VF.Onboarding.Show then VF.Onboarding:Show() end
+    end)
 
     panel:SetScript("OnShow", function()
         SyncAllSettingCheckboxes()
@@ -688,7 +929,341 @@ function VFSettings:Toggle()
     f:Show()
 end
 
+-- ============================================================================
+-- First-Run Welcome / Onboarding Wizard (3 Stylish Mode Cards + Early Adopter Note)
+-- ============================================================================
+VF.Onboarding = {}
+local Onboarding = VF.Onboarding
+local onboardFrame = nil
+local selectedPreset = "both"
+
+local PRESET_CARDS = {
+    {
+        id       = "transit",
+        titleKey = "ONBOARD_OPT_TRANSIT_T",
+        descKey  = "ONBOARD_OPT_TRANSIT_D",
+        icon     = "Interface\\Icons\\INV_Misc_Spyglass_03",
+        accent   = { 0.40, 0.80, 1.00 },
+    },
+    {
+        id          = "both",
+        titleKey    = "ONBOARD_OPT_BOTH_T",
+        descKey     = "ONBOARD_OPT_BOTH_D",
+        icon        = "Interface\\Icons\\INV_Misc_Map_01",
+        accent      = { 0.90, 0.72, 0.26 },
+        recommended = true,
+    },
+    {
+        id       = "flight",
+        titleKey = "ONBOARD_OPT_FLIGHT_T",
+        descKey  = "ONBOARD_OPT_FLIGHT_D",
+        icon     = "Interface\\Icons\\Ability_Mount_Gryphon_01",
+        accent   = { 0.22, 0.85, 0.46 },
+    },
+}
+
+local function GetCharOnboardKey()
+    return (VF.GetPlayerFullName and VF:GetPlayerFullName()) or ((UnitName and UnitName("player") or "Player") .. "-" .. (GetRealmName and GetRealmName() or "Realm"))
+end
+
+local function MarkOnboardingDoneForChar()
+    if not VF.db then return end
+    VF.db.onboardingDoneByChar = VF.db.onboardingDoneByChar or {}
+    VF.db.onboardingDoneByChar[GetCharOnboardKey()] = true
+end
+
+local function IsOnboardingDoneForChar()
+    if not VF.db then return false end
+    return VF.db.onboardingDoneByChar and VF.db.onboardingDoneByChar[GetCharOnboardKey()] == true
+end
+
+local function ApplyOnboardingPreset(presetId)
+    if not VF.db then return end
+    VF.db.settings = VF.db.settings or {}
+    local s = VF.db.settings
+    if presetId == "transit" then
+        s.showTimerBar          = true
+        s.showDockCountdown     = true
+        s.showTramPlatformPill  = true
+        s.showWorldMapPins      = true
+        s.showOpenMapTooltips   = true
+        s.showMinimapPierBadges = true
+        s.showTramMinimapTracks = true
+        s.showWorldMapButton    = true
+        s.showFlightTimer       = false
+        s.showFlightTooltip     = false
+    elseif presetId == "flight" then
+        s.showTimerBar          = false
+        s.showDockCountdown     = false
+        s.showTramPlatformPill  = false
+        s.showWorldMapPins      = false
+        s.showOpenMapTooltips   = false
+        s.showMinimapPierBadges = false
+        s.showTramMinimapTracks = false
+        s.showWorldMapButton    = false
+        s.showFlightTimer       = true
+        s.showFlightTooltip     = true
+    else -- "both"
+        s.showTimerBar          = true
+        s.showDockCountdown     = true
+        s.showTramPlatformPill  = true
+        s.showWorldMapPins      = true
+        s.showOpenMapTooltips   = true
+        s.showMinimapPierBadges = true
+        s.showTramMinimapTracks = true
+        s.showWorldMapButton    = true
+        s.showFlightTimer       = true
+        s.showFlightTooltip     = true
+    end
+    MarkOnboardingDoneForChar()
+    SyncAllSettingCheckboxes()
+    if VF.WorldMapPins then
+        if VF.WorldMapPins.Refresh then VF.WorldMapPins:Refresh() end
+        if VF.WorldMapPins.RefreshButton then VF.WorldMapPins.RefreshButton() end
+    end
+    if not s.showTimerBar and VF.TimerBar and not (UnitOnTaxi and UnitOnTaxi("player")) then
+        VF.TimerBar:Hide()
+    end
+end
+
+local function CreateOnboardingFrame()
+    if onboardFrame then return onboardFrame end
+    local L = VF.L
+
+    local f = CreateFrame("Frame", "VoyagerForeverOnboardingFrame", UIParent, "BackdropTemplate")
+    f:SetSize(640, 444)
+    f:SetPoint("CENTER", UIParent, "CENTER", 0, 30)
+    f:SetFrameStrata("FULLSCREEN_DIALOG")
+    f:SetClampedToScreen(true)
+    f:SetMovable(true)
+    f:EnableMouse(true)
+    f:RegisterForDrag("LeftButton")
+    f:SetBackdrop({
+        bgFile   = "Interface\\Buttons\\WHITE8x8",
+        edgeFile = "Interface\\Buttons\\WHITE8x8",
+        edgeSize = 1,
+    })
+    f:SetBackdropColor(0.05, 0.07, 0.11, 0.98)
+    f:SetBackdropBorderColor(0.85, 0.68, 0.25, 0.90)
+    f:SetScript("OnDragStart", function(self) self:StartMoving() end)
+    f:SetScript("OnDragStop", function(self) self:StopMovingOrSizing() end)
+    if UISpecialFrames then
+        table.insert(UISpecialFrames, "VoyagerForeverOnboardingFrame")
+    end
+
+    -- Smooth GPU Fade-In & Fade-Out
+    local fadeIn = f:CreateAnimationGroup()
+    local aIn = fadeIn:CreateAnimation("Alpha")
+    aIn:SetFromAlpha(0); aIn:SetToAlpha(1); aIn:SetDuration(0.28); aIn:SetSmoothing("OUT")
+    fadeIn:SetScript("OnFinished", function() f:SetAlpha(1) end)
+    f.fadeInAnim = fadeIn
+
+    local fadeOut = f:CreateAnimationGroup()
+    local aOut = fadeOut:CreateAnimation("Alpha")
+    aOut:SetFromAlpha(1); aOut:SetToAlpha(0); aOut:SetDuration(0.22); aOut:SetSmoothing("IN")
+    fadeOut:SetScript("OnFinished", function() f:Hide(); f:SetAlpha(1) end)
+    f.fadeOutAnim = fadeOut
+
+    -- Header Bar
+    local hdr = f:CreateTexture(nil, "ARTWORK")
+    hdr:SetPoint("TOPLEFT", 1, -1)
+    hdr:SetPoint("TOPRIGHT", -1, -1)
+    hdr:SetHeight(40)
+    hdr:SetColorTexture(0.09, 0.12, 0.19, 0.98)
+
+    local hdrIcon = f:CreateTexture(nil, "OVERLAY")
+    hdrIcon:SetSize(24, 24)
+    hdrIcon:SetPoint("LEFT", hdr, "LEFT", 14, 0)
+    hdrIcon:SetTexture("Interface\\Icons\\INV_Misc_PocketWatch_01")
+    hdrIcon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+
+    local title = f:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
+    title:SetPoint("LEFT", hdrIcon, "RIGHT", 10, 0)
+    title:SetText("|cffE5B842" .. (L["ONBOARD_TITLE"] or "Welcome to Voyager: Forever!") .. "|r")
+
+    local badge = CreateFrame("Frame", nil, f, "BackdropTemplate")
+    badge:SetSize(118, 20)
+    badge:SetPoint("RIGHT", hdr, "RIGHT", -34, 0)
+    badge:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8x8", edgeFile = "Interface\\Buttons\\WHITE8x8", edgeSize = 1 })
+    badge:SetBackdropColor(0.20, 0.16, 0.06, 0.95)
+    badge:SetBackdropBorderColor(0.85, 0.68, 0.25, 0.80)
+    local badgeTxt = badge:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    badgeTxt:SetPoint("CENTER")
+    badgeTxt:SetText("|cffE5B842" .. (L["ONBOARD_BADGE"] or "EARLY ADOPTER") .. "|r")
+
+    local closeBtn = CreateFrame("Button", nil, f)
+    closeBtn:SetSize(22, 22)
+    closeBtn:SetPoint("RIGHT", hdr, "RIGHT", -8, 0)
+    local closeTxt = closeBtn:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+    closeTxt:SetPoint("CENTER")
+    closeTxt:SetText("|cffA0AEC0x|r")
+    closeBtn:SetScript("OnClick", function()
+        MarkOnboardingDoneForChar()
+        f.fadeOutAnim:Play()
+    end)
+
+    -- Early Adopter Welcome Text Box
+    local welcomeBox = CreateFrame("Frame", nil, f, "BackdropTemplate")
+    welcomeBox:SetPoint("TOPLEFT", f, "TOPLEFT", 18, -52)
+    welcomeBox:SetPoint("TOPRIGHT", f, "TOPRIGHT", -18, -52)
+    welcomeBox:SetHeight(100)
+    welcomeBox:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8x8", edgeFile = "Interface\\Buttons\\WHITE8x8", edgeSize = 1 })
+    welcomeBox:SetBackdropColor(0.08, 0.11, 0.17, 0.85)
+    welcomeBox:SetBackdropBorderColor(0.24, 0.32, 0.45, 0.55)
+
+    local welcomeTxt = welcomeBox:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    welcomeTxt:SetPoint("TOPLEFT", welcomeBox, "TOPLEFT", 14, -10)
+    welcomeTxt:SetPoint("BOTTOMRIGHT", welcomeBox, "BOTTOMRIGHT", -14, 10)
+    welcomeTxt:SetJustifyH("LEFT")
+    welcomeTxt:SetJustifyV("MIDDLE")
+    welcomeTxt:SetSpacing(3)
+    welcomeTxt:SetText(L["ONBOARD_WELCOME"] or "")
+
+    -- Mode Selector Prompt
+    local chooseTxt = f:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+    chooseTxt:SetPoint("TOPLEFT", welcomeBox, "BOTTOMLEFT", 2, -14)
+    chooseTxt:SetText("|cffE5B842" .. (L["ONBOARD_CHOOSE"] or "Choose how you would like to use Voyager:") .. "|r")
+
+    -- 3 Stylish Mode Cards
+    local cardFrames = {}
+    local function UpdateCardSelection()
+        for _, cf in ipairs(cardFrames) do
+            local isSel = (cf._presetId == selectedPreset)
+            local ac = cf._accent
+            if isSel then
+                cf:SetBackdropColor(0.11, 0.15, 0.23, 0.98)
+                cf:SetBackdropBorderColor(ac[1], ac[2], ac[3], 1.0)
+                cf.iconBorder:SetBackdropBorderColor(ac[1], ac[2], ac[3], 1.0)
+                cf.checkMark:Show()
+            else
+                cf:SetBackdropColor(0.07, 0.09, 0.14, 0.92)
+                cf:SetBackdropBorderColor(0.22, 0.28, 0.38, 0.65)
+                cf.iconBorder:SetBackdropBorderColor(0.30, 0.36, 0.48, 0.70)
+                cf.checkMark:Hide()
+            end
+        end
+    end
+
+    local cardW, cardH, gap = 192, 184, 14
+    local startX = 18
+    for idx, def in ipairs(PRESET_CARDS) do
+        local c = CreateFrame("Button", nil, f, "BackdropTemplate")
+        c:SetSize(cardW, cardH)
+        c:SetPoint("TOPLEFT", chooseTxt, "BOTTOMLEFT", (idx - 1) * (cardW + gap) - 2, -10)
+        c:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8x8", edgeFile = "Interface\\Buttons\\WHITE8x8", edgeSize = 2 })
+        c._presetId = def.id
+        c._accent = def.accent
+
+        -- Artwork Icon Frame
+        local iconBox = CreateFrame("Frame", nil, c, "BackdropTemplate")
+        iconBox:SetSize(48, 48)
+        iconBox:SetPoint("TOP", c, "TOP", 0, -18)
+        iconBox:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8x8", edgeFile = "Interface\\Buttons\\WHITE8x8", edgeSize = 2 })
+        iconBox:SetBackdropColor(0, 0, 0, 1)
+        c.iconBorder = iconBox
+
+        local ico = iconBox:CreateTexture(nil, "ARTWORK")
+        ico:SetPoint("TOPLEFT", 2, -2)
+        ico:SetPoint("BOTTOMRIGHT", -2, 2)
+        ico:SetTexture(def.icon)
+        ico:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+
+        if def.recommended then
+            local recPill = CreateFrame("Frame", nil, c, "BackdropTemplate")
+            recPill:SetSize(96, 16)
+            recPill:SetPoint("TOP", c, "TOP", 0, 7)
+            recPill:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8x8", edgeFile = "Interface\\Buttons\\WHITE8x8", edgeSize = 1 })
+            recPill:SetBackdropColor(0.24, 0.19, 0.05, 1.0)
+            recPill:SetBackdropBorderColor(0.90, 0.72, 0.26, 1.0)
+            local recTxt = recPill:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+            recTxt:SetPoint("CENTER")
+            recTxt:SetText("|cffE5B842" .. (L["ONBOARD_RECOMMENDED"] or "RECOMMENDED") .. "|r")
+        end
+
+        local cTitle = c:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+        cTitle:SetPoint("TOP", iconBox, "BOTTOM", 0, -10)
+        cTitle:SetWidth(cardW - 16)
+        cTitle:SetJustifyH("CENTER")
+        cTitle:SetText("|cffffffff" .. (L[def.titleKey] or def.id) .. "|r")
+
+        local cDesc = c:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+        cDesc:SetPoint("TOP", cTitle, "BOTTOM", 0, -6)
+        cDesc:SetWidth(cardW - 18)
+        cDesc:SetJustifyH("CENTER")
+        cDesc:SetSpacing(2)
+        cDesc:SetText("|cffA0AEC0" .. (L[def.descKey] or "") .. "|r")
+
+        local chk = c:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+        chk:SetPoint("TOPRIGHT", c, "TOPRIGHT", -8, -6)
+        chk:SetText("|cff38D975*|r")
+        c.checkMark = chk
+
+        c:SetScript("OnEnter", function(self)
+            if self._presetId ~= selectedPreset then
+                self:SetBackdropBorderColor(self._accent[1], self._accent[2], self._accent[3], 0.55)
+            end
+        end)
+        c:SetScript("OnLeave", function()
+            UpdateCardSelection()
+        end)
+        c:SetScript("OnClick", function(self)
+            selectedPreset = self._presetId
+            UpdateCardSelection()
+        end)
+
+        cardFrames[idx] = c
+    end
+    UpdateCardSelection()
+
+    -- Footer Hint + Primary Start Button
+    local hint = f:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    hint:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", 20, 48)
+    hint:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -20, 48)
+    hint:SetJustifyH("CENTER")
+    hint:SetText("|cff7A889B" .. (L["ONBOARD_HINT"] or "") .. "|r")
+
+    local startBtn = CreateFrame("Button", nil, f, "BackdropTemplate")
+    startBtn:SetSize(200, 30)
+    startBtn:SetPoint("BOTTOM", f, "BOTTOM", 0, 12)
+    startBtn:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8x8", edgeFile = "Interface\\Buttons\\WHITE8x8", edgeSize = 1 })
+    startBtn:SetBackdropColor(0.22, 0.17, 0.05, 0.98)
+    startBtn:SetBackdropBorderColor(0.92, 0.75, 0.28, 1.0)
+    local startTxt = startBtn:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+    startTxt:SetPoint("CENTER")
+    startTxt:SetText("|cffFFF4D0" .. (L["ONBOARD_START"] or "Get Started") .. "|r")
+    startBtn:SetScript("OnEnter", function(self) self:SetBackdropColor(0.30, 0.23, 0.07, 1.0) end)
+    startBtn:SetScript("OnLeave", function(self) self:SetBackdropColor(0.22, 0.17, 0.05, 0.98) end)
+    startBtn:SetScript("OnClick", function()
+        ApplyOnboardingPreset(selectedPreset)
+        f.fadeOutAnim:Play()
+    end)
+
+    f:Hide()
+    onboardFrame = f
+    return f
+end
+
+function Onboarding:Show()
+    local f = CreateOnboardingFrame()
+    if f.fadeOutAnim and f.fadeOutAnim:IsPlaying() then f.fadeOutAnim:Stop() end
+    f:SetAlpha(0)
+    f:Show()
+    if f.fadeInAnim then f.fadeInAnim:Play() else f:SetAlpha(1) end
+end
+
 VF:RegisterGameEvent("PLAYER_LOGIN", function()
     CreateMinimapButton()
     RegisterBlizzardSettingsPanel()
+    if VF.db and VF.db.settings and VF.db.settings.showTimetableOnLogin == true then
+        C_Timer.After(1.5, function()
+            Card:Show("local")
+        end)
+    end
+    if VF.db and not IsOnboardingDoneForChar() then
+        C_Timer.After(2.5, function()
+            if not (InCombatLockdown and InCombatLockdown()) then
+                Onboarding:Show()
+            end
+        end)
+    end
 end)

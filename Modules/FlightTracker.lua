@@ -10,13 +10,14 @@ local adjGraph = nil
 local nameToNodeIds = nil
 local hooksInstalled = false
 
-local activeFlight = nil -- { from, to, startTime, duration, isExact, airborne }
+local taxiSlots = {}
+local currentTaxiOrigin = nil
+local activeFlight = nil -- { fromId, toId, from, to, startTime, clickedAt, duration, isExact, airborne }
 local flightTicker = nil
 
 local function NormName(s)
     if type(s) ~= "string" then return "" end
     local low = string.lower(strtrim(s))
-    -- Strip ", Zone" suffix for secondary matching
     local short = string.match(low, "^([^,]+)") or low
     return low, strtrim(short)
 end
@@ -26,8 +27,8 @@ local function BuildFlightGraph()
     adjGraph = {}
     nameToNodeIds = {}
 
-    local nodes = VF.Data and VF.Data.TaxiNodes or {}
-    local legs  = VF.Data and VF.Data.TaxiLegs or {}
+    local nodes = (VF.Data and VF.Data.TaxiNodes) or {}
+    local legs  = (VF.Data and (VF.Data.Flights or VF.Data.TaxiLegs)) or {}
     local speed = (VF.Data and VF.Data.FLIGHT_SPEED) or 30
     local hopPen = (VF.Data and VF.Data.FLIGHT_HOP_PENALTY) or 2
 
@@ -103,21 +104,19 @@ local function FlightKey(fromName, toName)
 end
 
 -- Returns: durationSec (number|nil), isExact (boolean)
-function Flight:EstimateDuration(fromName, toName)
-    if not fromName or not toName or fromName == "" or toName == "" then
-        return nil, false
-    end
-
+function Flight:EstimateDuration(fromName, toName, fromId, toId)
     -- 1. Check exact self-learned duration in Account-wide SavedVariables
-    local learned = VF.db and VF.db.flightTimes and VF.db.flightTimes[FlightKey(fromName, toName)]
-    if type(learned) == "number" and learned >= 5 then
-        return learned, true
+    if fromName and toName and fromName ~= "" and toName ~= "" then
+        local learned = VF.db and VF.db.flightTimes and VF.db.flightTimes[FlightKey(fromName, toName)]
+        if type(learned) == "number" and learned >= 5 then
+            return learned, true
+        end
     end
 
-    -- 2. Compute multi-hop duration via Dijkstra on Data/FlightPaths.lua
+    -- 2. Compute multi-hop duration via Dijkstra on Data/FlightPaths.lua (VF.Data.Flights)
     BuildFlightGraph()
-    local fromIds = LookupNodeIds(fromName)
-    local toIds   = LookupNodeIds(toName)
+    local fromIds = fromId and { fromId } or (fromName and LookupNodeIds(fromName))
+    local toIds   = toId and { toId } or (toName and LookupNodeIds(toName))
     if fromIds and toIds then
         local toSet = {}
         for _, tid in ipairs(toIds) do toSet[tid] = true end
@@ -126,15 +125,71 @@ function Flight:EstimateDuration(fromName, toName)
             return sec, false
         end
     end
+
+    -- Fallback: if exact nodeIDs didn't connect (e.g. custom node), retry by name
+    if (fromId or toId) and fromName and toName then
+        local fNameIds = LookupNodeIds(fromName)
+        local tNameIds = LookupNodeIds(toName)
+        if fNameIds and tNameIds then
+            local toSet = {}
+            for _, tid in ipairs(tNameIds) do toSet[tid] = true end
+            local sec = ShortestFlightSec(fNameIds, toSet)
+            if sec and sec > 0 then
+                return sec, false
+            end
+        end
+    end
     return nil, false
 end
 
-local function FindCurrentTaxiNodeName()
-    if not (NumTaxiNodes and TaxiNodeGetType and TaxiNodeName) then return nil end
-    local n = NumTaxiNodes() or 0
-    for i = 1, n do
-        if TaxiNodeGetType(i) == "CURRENT" then
-            return TaxiNodeName(i)
+local function CacheTaxiMapNodes()
+    for k in pairs(taxiSlots) do taxiSlots[k] = nil end
+    currentTaxiOrigin = nil
+
+    -- 1. Modern C_TaxiMap nodeIDs (WoW 16001)
+    local mapID = GetTaxiMapID and GetTaxiMapID()
+    if mapID and C_TaxiMap and C_TaxiMap.GetAllTaxiNodes then
+        local ok, list = pcall(C_TaxiMap.GetAllTaxiNodes, mapID)
+        if ok and type(list) == "table" then
+            for i = 1, #list do
+                local info = list[i]
+                if type(info) == "table" and info.slotIndex then
+                    taxiSlots[info.slotIndex] = {
+                        id = info.nodeID,
+                        name = info.name,
+                    }
+                end
+            end
+        end
+    end
+
+    -- 2. Scan classic slot API & capture CURRENT origin before player clicks
+    local num = (NumTaxiNodes and NumTaxiNodes()) or 0
+    for i = 1, num do
+        local nodeType = TaxiNodeGetType and TaxiNodeGetType(i)
+        local name = TaxiNodeName and TaxiNodeName(i)
+        local existing = taxiSlots[i]
+        taxiSlots[i] = {
+            id   = existing and existing.id or nil,
+            name = name or (existing and existing.name) or nil,
+            type = nodeType,
+        }
+        if nodeType == "CURRENT" then
+            currentTaxiOrigin = taxiSlots[i]
+        end
+    end
+end
+
+local function FindCurrentTaxiNode()
+    if currentTaxiOrigin and (currentTaxiOrigin.name or currentTaxiOrigin.id) then
+        return currentTaxiOrigin
+    end
+    if NumTaxiNodes and TaxiNodeGetType and TaxiNodeName then
+        local n = NumTaxiNodes() or 0
+        for i = 1, n do
+            if TaxiNodeGetType(i) == "CURRENT" then
+                return { id = taxiSlots[i] and taxiSlots[i].id, name = TaxiNodeName(i) }
+            end
         end
     end
     return nil
@@ -211,13 +266,20 @@ end
 
 local function OnTakeTaxiNode(slot)
     if VF.db and VF.db.settings and VF.db.settings.showFlightTimer == false then return end
-    if not slot or not TaxiNodeName then return end
-    local fromName = FindCurrentTaxiNodeName()
-    local toName   = TaxiNodeName(slot)
+    if not slot then return end
+
+    local origin = FindCurrentTaxiNode()
+    local cachedDest = taxiSlots[slot]
+    local fromName = origin and origin.name or nil
+    local fromId   = origin and origin.id or nil
+    local toName   = (cachedDest and cachedDest.name) or (TaxiNodeName and TaxiNodeName(slot)) or nil
+    local toId     = cachedDest and cachedDest.id or nil
     if not toName or toName == "" then return end
 
-    local dur, isExact = Flight:EstimateDuration(fromName, toName)
+    local dur, isExact = Flight:EstimateDuration(fromName, toName, fromId, toId)
     activeFlight = {
+        fromId    = fromId,
+        toId      = toId,
         from      = fromName,
         to        = toName,
         duration  = dur,
@@ -233,18 +295,22 @@ local function OnTakeTaxiNode(slot)
 end
 
 local function OnTaxiNodeHover(button)
-    if VF.db and VF.db.settings and VF.db.settings.showFlightTimer == false then return end
+    if VF.db and VF.db.settings and VF.db.settings.showFlightTooltip == false then return end
     if not button or not button.GetID or not TaxiNodeGetType or not TaxiNodeName then return end
     local slot = button:GetID()
     if not slot then return end
     local nodeType = TaxiNodeGetType(slot)
     if nodeType ~= "REACHABLE" and nodeType ~= "DISTANT" then return end
 
-    local fromName = FindCurrentTaxiNodeName()
-    local toName   = TaxiNodeName(slot)
-    if not fromName or not toName or fromName == toName then return end
+    local origin = FindCurrentTaxiNode()
+    local cachedDest = taxiSlots[slot]
+    local fromName = origin and origin.name or nil
+    local fromId   = origin and origin.id or nil
+    local toName   = (cachedDest and cachedDest.name) or TaxiNodeName(slot)
+    local toId     = cachedDest and cachedDest.id or nil
+    if (not fromName and not fromId) or (not toName and not toId) or (fromName and fromName == toName) then return end
 
-    local sec, isExact = Flight:EstimateDuration(fromName, toName)
+    local sec, isExact = Flight:EstimateDuration(fromName, toName, fromId, toId)
     if sec and sec > 0 and GameTooltip and GameTooltip:IsShown() then
         local L = VF.L
         local timeStr = (isExact and "" or "~") .. VF:FormatTime(sec)
@@ -258,6 +324,8 @@ function Flight:Init()
     if hooksInstalled then return end
     hooksInstalled = true
     BuildFlightGraph()
+
+    VF:RegisterGameEvent("TAXIMAP_OPENED", CacheTaxiMapNodes)
 
     if type(TakeTaxiNode) == "function" then
         hooksecurefunc("TakeTaxiNode", OnTakeTaxiNode)

@@ -17,11 +17,27 @@ function Database:Init()
     db.driftSamples = db.driftSamples or {}
     db.flightTimes = db.flightTimes or {}
     db.settings = db.settings or {}
-    if db.settings.showTimerBar == nil then db.settings.showTimerBar = true end
-    if db.settings.showFlightTimer == nil then db.settings.showFlightTimer = true end
-    if db.settings.showWorldMapPins == nil then db.settings.showWorldMapPins = true end
-    if db.settings.showTimetableOnLogin == nil then db.settings.showTimetableOnLogin = false end
-    if db.settings.debug == nil then db.settings.debug = false end
+    local DEFAULTS = {
+        showTimerBar          = true,
+        showDockCountdown     = true,
+        showUntimedBar        = false,
+        showTramPlatformPill  = true,
+        showFlightTimer       = true,
+        showFlightTooltip     = true,
+        showWorldMapPins      = true,
+        showOpenMapTooltips   = true,
+        showMinimapPierBadges = true,
+        showTramMinimapTracks = true,
+        showWorldMapButton    = true,
+        showMinimapButton     = true,
+        showTimetableOnLogin  = false,
+        enableP2PSync         = true,
+        enableExternalHarvest = true,
+        debug                 = false,
+    }
+    for k, v in pairs(DEFAULTS) do
+        if db.settings[k] == nil then db.settings[k] = v end
+    end
 
     VF.db = db
     self:PruneExpired()

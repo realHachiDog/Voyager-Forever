@@ -1285,8 +1285,9 @@ function Transit:UpdateLoop()
                 and (dock.serviceId == self.justArrivedServiceId)
             if not skipJustArrived then
                 local arrSec, depSec, isTimed, _, bestRouteId = self:GetNextArrival(dock.serviceId, dock.side)
+                local allowUntimed = (VF.db and VF.db.settings and VF.db.settings.showUntimedBar == true) and true or false
                 local withinShowWindow = dock.isPierZone or (arrSec == 0 or arrSec <= (dock.kind == "tram" and 80 or 50))
-                if withinShowWindow and (isTimed or dock.isPierZone) then
+                if withinShowWindow and (isTimed or (dock.isPierZone and allowUntimed)) then
                     local kindName = (dock.kind == "tram" and L["KIND_TRAM"])
                         or (dock.kind == "zeppelin" and L["KIND_ZEPPELIN"])
                         or (dock.kind == "airship" and L["KIND_AIRSHIP"]) or L["KIND_BOAT"]

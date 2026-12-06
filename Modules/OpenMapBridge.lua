@@ -1,6 +1,6 @@
 -- Voyager: Forever - Modules/OpenMapBridge.lua
 -- Optional OpenMapAPI v5 Integration:
--- 1. Live 1-second ticking timetable injected into OpenMap Boat & Zeppelin hover tooltips.
+-- 1. Live 1-second ticking timetable injected into OpenMap Boat, Zeppelin & Airship hover tooltips.
 -- 2. Star-able "Voyager: Forever" -> "City Timetable" toggle in OpenMap's Show menu.
 -- Strictly zero-taint (all hook flags stored in file-local Lua variables; never writes onto Blizzard frames).
 
@@ -8,104 +8,54 @@ local _, VF = ...
 VF.OpenMapBridge = {}
 local Bridge = VF.OpenMapBridge
 
+local OWNER = "VoyagerForever"
 local initialized = false
 local tooltipHooked = false
-local activeTooltip = nil
-local activeMatch = nil
+local isInjectingTooltip = false
 local tooltipTicker = nil
+local activeTooltipState = nil -- { tr = ..., side = ..., lineIdx = ... }
+local zoneNameCache = {}
 
+-- Maps city/harbor uiMapIDs to the outdoor zone names OpenMap displays in "To <Zone>" tooltips
 local ZONE_ALIASES = {
-    ["elwynn forest"]    = { "stormwind", "stormwind harbor" },
-    ["stormwind city"]   = { "stormwind", "stormwind harbor" },
-    ["stormwind"]        = { "stormwind", "stormwind harbor" },
-    ["wetlands"]         = { "menethil", "menethil harbor" },
-    ["darkshore"]        = { "auberdine" },
-    ["teldrassil"]       = { "rut'theran", "rut'theran village", "darnassus" },
-    ["dustwallow marsh"] = { "theramore" },
-    ["stranglethorn"]    = { "booty bay", "grom'gol" },
-    ["the barrens"]      = { "ratchet" },
-    ["durotar"]          = { "orgrimmar" },
-    ["tirisfal glades"]  = { "undercity" },
-    ["hillsbrad"]        = { "southshore" },
-    ["feralas"]          = { "feathermoon", "forgotten coast" },
-    ["tanaris"]          = { "steamwheedle" },
-    ["mulgore"]          = { "mulgore" },
-    ["alterac"]          = { "dalaran" },
+    [1453] = { "elwynn forest", "stormwind", "stormwind city", "stormwind harbor" },
+    [1411] = { "durotar", "orgrimmar" },
+    [1420] = { "tirisfal glades", "undercity", "brill" },
+    [1438] = { "teldrassil", "rut'theran", "darnassus" },
+    [1437] = { "wetlands", "menethil", "menethil harbor" },
+    [1445] = { "dustwallow marsh", "theramore" },
+    [1439] = { "darkshore", "auberdine" },
+    [1434] = { "stranglethorn", "stranglethorn vale", "booty bay", "grom'gol" },
+    [1413] = { "barrens", "the barrens", "ratchet" },
+    [1424] = { "hillsbrad", "hillsbrad foothills", "southshore" },
+    [1446] = { "tanaris", "steamwheedle", "gadgetzan" },
+    [1444] = { "feralas", "feathermoon", "forgotten coast" },
+    [1416] = { "alterac", "dalaran", "hillsbrad" },
+    [1412] = { "mulgore", "thunder bluff" },
 }
 
-local function SideMatchesZone(sideName, zoneText)
-    if not sideName or not zoneText or zoneText == "" then return false end
-    local sLow = string.lower(sideName)
-    local zLow = string.lower(zoneText)
-    if string.find(zLow, sLow, 1, true) or string.find(sLow, zLow, 1, true) then
-        return true
-    end
-    for k, aliases in pairs(ZONE_ALIASES) do
-        if string.find(zLow, k, 1, true) then
-            for _, al in ipairs(aliases) do
-                if string.find(sLow, al, 1, true) then return true end
-            end
-        end
-    end
-    return false
-end
-
-local function MatchTooltipToTransport(tt)
-    if not tt or not tt.GetName then return nil end
-    local name = tt:GetName()
-    local line1 = _G[name .. "TextLeft1"]
-    local titleText = line1 and line1:GetText()
-    if not titleText or titleText == "" then return nil end
-    local lowTitle = string.lower(titleText)
-
-    -- Collect full tooltip text to identify boat/zeppelin/airship destination
-    local fullText = lowTitle
-    for i = 2, math.min(6, tt:NumLines() or 0) do
-        local fs = _G[name .. "TextLeft" .. i]
-        local txt = fs and fs:GetText()
-        if txt then fullText = fullText .. " " .. string.lower(txt) end
-    end
-
-    if not (string.find(fullText, "boat", 1, true) or string.find(fullText, "zeppelin", 1, true)
-        or string.find(fullText, "airship", 1, true) or string.find(fullText, "ship", 1, true)
-        or string.find(fullText, "dock", 1, true) or string.find(fullText, "harbor", 1, true)) then
-        return nil
-    end
-
-    local mapZone = ""
-    if WorldMapFrame and WorldMapFrame.GetMapID and C_Map and C_Map.GetMapInfo then
-        local mapID = WorldMapFrame:GetMapID()
-        local mi = mapID and C_Map.GetMapInfo(mapID)
-        if mi and mi.name then mapZone = mi.name end
-    end
-
-    for _, tr in ipairs((VF.Data and VF.Data.Transports) or {}) do
-        if tr.kind ~= "tram" and tr.a and tr.b then
-            local aLow = string.lower(tr.a[1] or "")
-            local bLow = string.lower(tr.b[1] or "")
-            local matchB = (bLow ~= "" and string.find(fullText, bLow, 1, true))
-            local matchA = (aLow ~= "" and string.find(fullText, aLow, 1, true))
-            if matchB and (SideMatchesZone(tr.a[1], mapZone) or not tr.oneWay) then
-                return { tr = tr, side = "a" }
-            elseif matchA and not tr.oneWay and SideMatchesZone(tr.b[1], mapZone) then
-                return { tr = tr, side = "b" }
-            end
-        end
+local function GetOpenMapAPI()
+    local api = rawget(_G, "OpenMapAPI")
+    if type(api) == "table" and tonumber(api.major) == 1 then
+        return api
     end
     return nil
 end
 
-local function RefreshLiveTooltipLine()
-    if not activeTooltip or not activeMatch or not activeTooltip:IsShown() then
-        activeTooltip, activeMatch = nil, nil
-        return
-    end
-    local tr = activeMatch.tr
-    local side = activeMatch.side
+local function GetMapNameCached(uiMapID)
+    if not uiMapID then return "" end
+    if zoneNameCache[uiMapID] ~= nil then return zoneNameCache[uiMapID] end
+    local info = C_Map and C_Map.GetMapInfo and C_Map.GetMapInfo(uiMapID)
+    local n = (info and info.name) or ""
+    zoneNameCache[uiMapID] = n
+    return n
+end
+
+local function BuildCountdownLine(tr, side)
     local arrSec, depSec, isTimed, _, _, ageSec = VF.Transit:GetNextArrival(tr.id, side)
-    local caption
-    if isTimed then
-        if arrSec == 0 then
+    if isTimed and arrSec ~= nil then
+        local caption
+        if arrSec <= 0 then
             caption = "|cff38D975" .. string.format(VF.L["BOARDING_FMT"], VF:FormatTime(depSec or 0)) .. "|r"
         else
             caption = "|cff66CCFF" .. string.format(VF.L["ARRIVES_DEPARTS_FMT"], VF:FormatTime(arrSec), VF:FormatTime(depSec or arrSec)) .. "|r"
@@ -113,61 +63,185 @@ local function RefreshLiveTooltipLine()
         if ageSec and ageSec >= 2700 then
             caption = caption .. " |cffF6AD55(" .. math.floor(ageSec / 60) .. "m)|r"
         end
-    else
-        caption = "|cff8892A0" .. VF.L["NO_DATA"] .. "|r"
+        return caption
     end
-
-    if activeMatch.lineFS then
-        activeMatch.lineFS:SetText(caption)
-        activeTooltip:Show()
-    end
+    local rideSec = (side == "b") and (tr.ba or tr.ab or 90) or (tr.ab or 90)
+    local waitDef = (side == "b") and (tr.waitB or tr.waitA or 150) or (tr.waitA or 150)
+    return string.format("|cff8892A0%s (%s / ~%s)|r", VF.L["NO_DATA"], VF:FormatTime(rideSec), VF:FormatTime(waitDef))
 end
 
-local function HookGameTooltip()
-    if tooltipHooked or not GameTooltip then return end
+local function StopTooltipTicker()
+    if tooltipTicker then
+        tooltipTicker:Cancel()
+        tooltipTicker = nil
+    end
+    activeTooltipState = nil
+end
+
+local function MatchTransportForTooltip(kindHint, line2, cursorMapID)
+    local transports = VF.Data and VF.Data.Transports
+    if not transports or not line2 or line2 == "" then return nil, nil end
+    local low2 = string.lower(line2)
+
+    local function SideMatchesText(side, txt)
+        if not side then return false end
+        local dockLow = string.lower(side[1] or "")
+        local zLow = string.lower(GetMapNameCached(side[5]))
+        if dockLow ~= "" and string.find(txt, dockLow, 1, true) then return true end
+        if zLow ~= "" and string.find(txt, zLow, 1, true) then return true end
+        local aliases = side[5] and ZONE_ALIASES[side[5]]
+        if aliases then
+            for _, al in ipairs(aliases) do
+                if string.find(txt, al, 1, true) then return true end
+            end
+        end
+        return false
+    end
+
+    local cursorZoneLow = cursorMapID and string.lower(GetMapNameCached(cursorMapID)) or ""
+    local function SideMatchesCursor(side)
+        if not side or not cursorMapID then return false end
+        if side[5] == cursorMapID then return true end
+        if cursorZoneLow ~= "" and SideMatchesText(side, cursorZoneLow) then return true end
+        return false
+    end
+
+    -- 1. Prefer exact cursor zone (including city/outdoor aliases like Stormwind <-> Elwynn Forest) + destination match
+    for _, tr in ipairs(transports) do
+        if tr.kind ~= "tram" and (not kindHint or tr.kind == kindHint) and tr.a and tr.b then
+            if SideMatchesCursor(tr.a) and SideMatchesText(tr.b, low2) then
+                return tr, "a"
+            end
+            if not tr.oneWay and SideMatchesCursor(tr.b) and SideMatchesText(tr.a, low2) then
+                return tr, "b"
+            end
+        end
+    end
+
+    -- 2. Fallback: route line hover ("Wetlands - Dustwallow Marsh") where both sides appear in line2
+    for _, tr in ipairs(transports) do
+        if tr.kind ~= "tram" and (not kindHint or tr.kind == kindHint) and tr.a and tr.b then
+            if SideMatchesText(tr.a, low2) and SideMatchesText(tr.b, low2) then
+                return tr, "a"
+            end
+        end
+    end
+
+    -- 3. Fallback: single destination match
+    for _, tr in ipairs(transports) do
+        if tr.kind ~= "tram" and (not kindHint or tr.kind == kindHint) and tr.a and tr.b then
+            if SideMatchesText(tr.b, low2) then return tr, "a" end
+            if not tr.oneWay and SideMatchesText(tr.a, low2) then return tr, "b" end
+        end
+    end
+    return nil, nil
+end
+
+local function HookGameTooltip(api)
+    if tooltipHooked or not GameTooltip or not GameTooltip.HookScript then return end
     tooltipHooked = true
 
-    GameTooltip:HookScript("OnShow", function(tt)
-        if not (WorldMapFrame and WorldMapFrame:IsShown()) then return end
-        local match = MatchTooltipToTransport(tt)
-        if not match then return end
-        tt:AddLine(" ")
-        tt:AddLine("|cffE5B842Voyager: Forever|r")
-        tt:AddLine("...")
-        local lineIdx = tt:NumLines()
-        match.lineFS = _G[tt:GetName() .. "TextLeft" .. lineIdx]
-        activeTooltip = tt
-        activeMatch = match
-        RefreshLiveTooltipLine()
-        if not tooltipTicker and C_Timer and C_Timer.NewTicker then
-            tooltipTicker = C_Timer.NewTicker(1.0, RefreshLiveTooltipLine)
-        end
+    GameTooltip:HookScript("OnHide", function()
+        StopTooltipTicker()
     end)
 
-    GameTooltip:HookScript("OnHide", function(tt)
-        if tt == activeTooltip then
-            activeTooltip, activeMatch = nil, nil
+    GameTooltip:HookScript("OnShow", function(tt)
+        if isInjectingTooltip then return end
+        StopTooltipTicker()
+        if VF.db and VF.db.settings and VF.db.settings.showOpenMapTooltips == false then return end
+        if not (WorldMapFrame and WorldMapFrame:IsShown()) then return end
+
+        local line1FS = _G["GameTooltipTextLeft1"]
+        local line2FS = _G["GameTooltipTextLeft2"]
+        local line1 = line1FS and line1FS:GetText()
+        local line2 = line2FS and line2FS:GetText()
+        if not line1 or not line2 then return end
+
+        local low1 = string.lower(line1)
+        local kindHint = nil
+        if low1 == "boat" or low1 == "hajó" or low1 == "schiff" or low1 == "boot" then
+            kindHint = "boat"
+        elseif low1 == "zeppelin" then
+            kindHint = "zeppelin"
+        elseif low1 == "airship" or low1 == "léghajó" or low1 == "luftschiff" then
+            kindHint = "airship"
+        else
+            return
+        end
+
+        -- Avoid duplicate injection if already added
+        local numLines = tt:NumLines() or 0
+        for i = 1, numLines do
+            local fs = _G["GameTooltipTextLeft" .. i]
+            local txt = fs and fs:GetText()
+            if txt and string.find(txt, "Voyager: Forever", 1, true) then
+                return
+            end
+        end
+
+        local cursorMapID = nil
+        if api and api.CursorPosition and api.MapAt then
+            local ok, u, v = pcall(api.CursorPosition)
+            if ok and u and v then
+                local okM, mid = pcall(api.MapAt, u, v)
+                if okM and mid then cursorMapID = mid end
+            end
+        elseif WorldMapFrame and WorldMapFrame.GetMapID then
+            cursorMapID = WorldMapFrame:GetMapID()
+        end
+
+        local tr, side = MatchTransportForTooltip(kindHint, line2, cursorMapID)
+        if not tr then return end
+
+        local fromName = (side == "b") and tr.b[1] or tr.a[1]
+        local toName   = (side == "b") and tr.a[1] or tr.b[1]
+
+        isInjectingTooltip = true
+        tt:AddLine(" ")
+        tt:AddLine(string.format("|cffE5B842Voyager: Forever|r — |cffffffff%s -> %s|r", fromName, toName))
+        tt:AddLine(BuildCountdownLine(tr, side))
+        local countdownIdx = tt:NumLines()
+        tt:Show()
+        isInjectingTooltip = false
+
+        activeTooltipState = { tr = tr, side = side, lineIdx = countdownIdx }
+        if C_Timer and C_Timer.NewTicker then
+            tooltipTicker = C_Timer.NewTicker(1.0, function()
+                if not activeTooltipState or not GameTooltip or not GameTooltip:IsShown() then
+                    StopTooltipTicker()
+                    return
+                end
+                local fs = _G["GameTooltipTextLeft" .. activeTooltipState.lineIdx]
+                if fs and fs.SetText then
+                    fs:SetText(BuildCountdownLine(activeTooltipState.tr, activeTooltipState.side))
+                else
+                    StopTooltipTicker()
+                end
+            end)
         end
     end)
 end
 
 function Bridge:Init()
     if initialized then return end
-    local api = _G.OpenMapAPI
+    local api = GetOpenMapAPI()
     if not api then return end
     initialized = true
 
-    HookGameTooltip()
+    HookGameTooltip(api)
 
-    if type(api.RegisterShowMenuToggle) == "function" then
-        pcall(api.RegisterShowMenuToggle, api, {
-            id       = "voyager_timetable",
-            section  = "Voyager: Forever",
-            label    = VF.L["OPENMAP_TOGGLE_TIMETABLE"],
-            get      = function() return _G.VoyagerForeverTimetableCard and _G.VoyagerForeverTimetableCard:IsShown() or false end,
-            set      = function(val)
+    if type(api.RegisterMenuToggle) == "function" then
+        pcall(api.RegisterMenuToggle, OWNER, {
+            id      = "voyager_timetable",
+            tab     = "show",
+            section = "Voyager: Forever",
+            label   = VF.L["OPENMAP_TOGGLE_TIMETABLE"],
+            icon    = "Interface\\Icons\\INV_Misc_PocketWatch_01",
+            get     = function() return _G.VoyagerForeverTimetableCard and _G.VoyagerForeverTimetableCard:IsShown() or false end,
+            set     = function(val)
                 if val then VF.TimetableCard:Show() else VF.TimetableCard:Hide() end
             end,
+            grey    = false,
         })
     end
 end

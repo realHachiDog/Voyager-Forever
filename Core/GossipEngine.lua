@@ -139,6 +139,7 @@ local function CanSendYell(now, isActiveWave, isCarryRetry)
 end
 
 function Gossip:SendYellSafe(plainPayload, isActiveWave, isCarryRetry)
+    if VF.db and VF.db.settings and VF.db.settings.enableP2PSync == false then return false end
     local now = GetTime()
     if not CanSendYell(now, isActiveWave, isCarryRetry) then return false end
     local wire = VF.Codec.CompressPayload(plainPayload)
@@ -152,6 +153,7 @@ function Gossip:SendYellSafe(plainPayload, isActiveWave, isCarryRetry)
 end
 
 function Gossip:SendChannelSafe(plainPayload, channel, target)
+    if VF.db and VF.db.settings and VF.db.settings.enableP2PSync == false then return false end
     if not channel or not plainPayload then return false end
     if channel == "GUILD" and (not IsInGuild or not IsInGuild()) then return false end
     local wire = VF.Codec.CompressPayload(plainPayload)
@@ -486,6 +488,7 @@ end
 -- Battle.net Cross-Layer / Cross-Faction Bridge (BNSendGameData)
 -- ============================================================================
 function Gossip:BroadcastToBNetFriends(routeId, epSec, seenAt, oHash4)
+    if VF.db and VF.db.settings and VF.db.settings.enableP2PSync == false then return end
     if not (BNSendGameData and C_BattleNet and C_BattleNet.GetFriendAccountInfo and BNGetNumFriends) then return end
     local code = routeToShort[routeId] or routeId
     local rs = VF:GetRulesetKey()
@@ -508,6 +511,7 @@ end
 -- Pull-on-Need (REQ) & Storm-Free k=1 Guild Replies
 -- ============================================================================
 function Gossip:MaybeRequestStale()
+    if VF.db and VF.db.settings and VF.db.settings.enableP2PSync == false then return end
     local now = GetTime()
     if (now - lastStaleReqAt) < 900 then return end -- 15 min global cooldown
     lastStaleReqAt = now
@@ -530,6 +534,7 @@ end
 -- Inbound Packet Dispatcher (Strict pcall validation + per-sender throttle)
 -- ============================================================================
 local function HandleInbound(wire, channel, sender)
+    if VF.db and VF.db.settings and VF.db.settings.enableP2PSync == false then return end
     if type(wire) ~= "string" or #wire == 0 or #wire > MAX_FRAME_BYTES then return end
     local myFull = VF:GetPlayerFullName()
     if sender and (sender == myFull or VF:ShortName(sender) == VF:ShortName(myFull)) then return end
@@ -631,6 +636,163 @@ local function HandleInbound(wire, channel, sender)
     end
 end
 
+local POLESTAR_PREFIX = "PolestarT1"
+local GLF_PREFIX      = "GLF2"
+
+-- ============================================================================
+-- Passive Read-Only Harvester for Polestar ("PolestarT1") Transit Broadcasts
+-- Never sends any bytes on Polestar's prefix; silently converts same-realm
+-- GUILD / PARTY / RAID Polestar sightings into Voyager's verified timetable
+-- and relays them into Voyager's own VYF1 mesh.
+-- ============================================================================
+local function IsSameRealmSender(sender)
+    if type(sender) ~= "string" or sender == "" then return false end
+    local realm = string.match(sender, "%-(.+)$")
+    if not realm then return true end
+    local mine = GetNormalizedRealmName and GetNormalizedRealmName()
+    return mine ~= nil and realm == mine
+end
+
+local function HandlePolestarInbound(message, channel, sender)
+    if VF.db and VF.db.settings and VF.db.settings.enableExternalHarvest == false then return end
+    if channel ~= "GUILD" and channel ~= "PARTY" and channel ~= "RAID" then return end
+    if type(message) ~= "string" or #message < 5 or string.sub(message, 1, 1) ~= "S" then return end
+    if IsInInstance then
+        local inside, kind = IsInInstance()
+        if inside and (kind == "pvp" or kind == "arena") then return end
+    end
+    local myFull = VF:GetPlayerFullName()
+    if sender and (sender == myFull or VF:ShortName(sender) == VF:ShortName(myFull)) then return end
+    if not IsSameRealmSender(sender) then return end
+
+    local nowServer = GetServerTime()
+    local sKey = "ps:" .. tostring(sender or "anon")
+    local oHash4 = VF:Hash4(sKey)
+    local anyAccepted = false
+
+    for rId, seenStr, phaseStr in string.gmatch(string.sub(message, 2), "([%w%-]+):(%d+):(%d+)") do
+        local route = VF.Data and VF.Data.TransitRoutes and VF.Data.TransitRoutes[rId]
+        local seenSec = tonumber(seenStr)
+        local phaseMs = tonumber(phaseStr)
+        if route and route.period and route.period > 0 and seenSec and phaseMs then
+            if phaseMs >= 0 and phaseMs < route.period and seenSec <= (nowServer + 10) then
+                local ageSec = math.max(0, nowServer - seenSec)
+                if ageSec <= MAX_AGE_SEC then
+                    local epSec = math.floor(((seenSec * 1000) - phaseMs) / 1000 + 0.5)
+                    local res = Gossip:EvaluateSighting(rId, epSec, ageSec, oHash4, sKey, 2)
+                    if res == "ACCEPTED_VERIFIED" then
+                        anyAccepted = true
+                        local stored = VF.Database:GetSighting(rId)
+                        local st = (stored and stored.seenAt) or seenSec
+                        local hashes = (stored and stored.oHash4) or oHash4
+                        Gossip:QueueYellDelta(rId, epSec, st, hashes, 2, nil, nil, false, false)
+                        if channel ~= "GUILD" then
+                            Gossip:QueueGuildDelta(rId, epSec, st, hashes)
+                        end
+                    end
+                end
+            end
+        end
+    end
+
+    if anyAccepted then
+        rxCount = rxCount + 1
+    end
+end
+
+-- ============================================================================
+-- Passive Read-Only Harvester for Guild Ledger: Forever ("GLF2") TRANSIT_SIGHT
+-- Never sends any bytes on GLF2; silently parses single-chunk & BATCH-coalesced
+-- TRANSIT_SIGHT packets on GUILD into Voyager's verified timetable and relays
+-- them into Voyager's own VYF1 YELL mesh.
+-- ============================================================================
+local function HandleGuildLedgerInbound(text, channel, sender)
+    if VF.db and VF.db.settings and VF.db.settings.enableExternalHarvest == false then return end
+    if channel ~= "GUILD" then return end
+    if type(text) ~= "string" or #text < 10 then return end
+    local myFull = VF:GetPlayerFullName()
+    if sender and (sender == myFull or VF:ShortName(sender) == VF:ShortName(myFull)) then return end
+    if not IsSameRealmSender(sender) then return end
+
+    local _, idxStr, totalStr, chunk = string.match(text, "^([^|]+)|(%d+)|(%d+)|(.*)$")
+    if idxStr ~= "1" or totalStr ~= "1" or not chunk or chunk == "" then return end
+
+    local nowServer = GetServerTime()
+    local sKey = "glf:" .. tostring(sender or "anon")
+    local oHash4 = VF:Hash4(sKey)
+    local anyAccepted = false
+
+    local function ProcessGLFSub(fullData)
+        if type(fullData) ~= "string" or fullData == "" then return end
+        local head4 = string.sub(fullData, 1, 4)
+        if head4 == "P:2|" or head4 == "P:1|" then
+            fullData = string.sub(fullData, 5)
+        end
+        local msgType, body = string.match(fullData, "^([^|]+)|(.*)$")
+        if not msgType or not body then return end
+
+        if msgType == "BATCH" then
+            local pos = 1
+            while pos <= #body do
+                local sepStart, sepEnd = string.find(body, "##", pos, true)
+                if sepStart then
+                    ProcessGLFSub(string.sub(body, pos, sepStart - 1))
+                    pos = sepEnd + 1
+                else
+                    ProcessGLFSub(string.sub(body, pos))
+                    break
+                end
+            end
+            return
+        end
+
+        if msgType ~= "TRANSIT_SIGHT" then return end
+
+        local m2 = string.sub(body, 1, 2)
+        if m2 == "~Z" or m2 == "~R" then
+            local decoded, ok = VF.Codec.DecompressPayload(body)
+            if not ok or not decoded then return end
+            body = decoded
+        end
+
+        local rId, epMs, seenSec = nil, nil, nil
+        for entry in string.gmatch(body, "([^;]+)") do
+            local k, t, val = string.match(entry, "^(.-)=([nbs]):(.*)$")
+            if k == "r" and t == "s" then
+                rId = val
+            elseif k == "ep" and t == "n" then
+                epMs = tonumber(val)
+            elseif k == "ts" and t == "n" then
+                seenSec = tonumber(val)
+            end
+        end
+
+        local route = rId and VF.Data and VF.Data.TransitRoutes and VF.Data.TransitRoutes[rId]
+        if route and route.period and route.period > 0 and epMs and epMs > 0 then
+            seenSec = seenSec or nowServer
+            if seenSec <= (nowServer + 10) then
+                local ageSec = math.max(0, nowServer - seenSec)
+                if ageSec <= MAX_AGE_SEC then
+                    local epSec = math.floor(epMs / 1000 + 0.5)
+                    local res = Gossip:EvaluateSighting(rId, epSec, ageSec, oHash4, sKey, 2)
+                    if res == "ACCEPTED_VERIFIED" then
+                        anyAccepted = true
+                        local stored = VF.Database:GetSighting(rId)
+                        local st = (stored and stored.seenAt) or seenSec
+                        local hashes = (stored and stored.oHash4) or oHash4
+                        Gossip:QueueYellDelta(rId, epSec, st, hashes, 2, nil, nil, false, false)
+                    end
+                end
+            end
+        end
+    end
+
+    ProcessGLFSub(chunk)
+    if anyAccepted then
+        rxCount = rxCount + 1
+    end
+end
+
 function Gossip:GetStats()
     return {
         yellsLastHour = #yellTimestamps,
@@ -644,6 +806,8 @@ VF:RegisterGameEvent("PLAYER_LOGIN", function()
     BuildRouteCodes()
     if C_ChatInfo and C_ChatInfo.RegisterAddonMessagePrefix then
         C_ChatInfo.RegisterAddonMessagePrefix(PREFIX)
+        C_ChatInfo.RegisterAddonMessagePrefix(POLESTAR_PREFIX)
+        C_ChatInfo.RegisterAddonMessagePrefix(GLF_PREFIX)
     end
     C_Timer.After(12, function()
         Gossip:MaybeRequestStale()
@@ -651,8 +815,13 @@ VF:RegisterGameEvent("PLAYER_LOGIN", function()
 end)
 
 VF:RegisterGameEvent("CHAT_MSG_ADDON", function(prefix, message, channel, sender)
-    if prefix ~= PREFIX then return end
-    pcall(HandleInbound, message, channel, sender)
+    if prefix == PREFIX then
+        pcall(HandleInbound, message, channel, sender)
+    elseif prefix == POLESTAR_PREFIX then
+        pcall(HandlePolestarInbound, message, channel, sender)
+    elseif prefix == GLF_PREFIX then
+        pcall(HandleGuildLedgerInbound, message, channel, sender)
+    end
 end)
 
 VF:RegisterGameEvent("BN_CHAT_MSG_ADDON", function(prefix, message, _, senderId)
