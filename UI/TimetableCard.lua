@@ -47,9 +47,19 @@ local function FormatAgeBadge(ageSec, isStale)
     end
 end
 
+local function ResizeModeTab(b)
+    if not b or not b.txt then return end
+    local w = math.max(52, math.ceil((b.txt:GetStringWidth() or 36) + 16))
+    b:SetWidth(w)
+end
+
 local function UpdateModeButtons()
     if not cardFrame then return end
     local L = VF.L
+    cardFrame.btnLocal.txt:SetText(L["TAB_LOCAL"])
+    cardFrame.btnAll.txt:SetText(L["TAB_ALL"])
+    ResizeModeTab(cardFrame.btnLocal)
+    ResizeModeTab(cardFrame.btnAll)
     if currentMode == "all" then
         cardFrame.titleFS:SetText("|cffE5B842Voyager:|r |cff66CCFF" .. L["TIMETABLE_ALL_TITLE"] .. "|r")
         cardFrame.btnLocal:SetBackdropBorderColor(0.28, 0.33, 0.42, 0.7)
@@ -78,6 +88,7 @@ local function CreateModeTab(parent, label, onClick)
     b.txt = b:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     b.txt:SetPoint("CENTER")
     b.txt:SetText(label)
+    ResizeModeTab(b)
     b:SetScript("OnClick", onClick)
     return b
 end
@@ -1320,7 +1331,8 @@ local function PopulateCategorizedSettings(parent, checkMap, startY, col1X, col2
             lbl:SetPoint("LEFT", cb, "RIGHT", 4, 0)
             lbl:SetWidth(colW - cbSize - 8)
             lbl:SetJustifyH("LEFT")
-            lbl:SetWordWrap(false)
+            lbl:SetWordWrap(true)
+            if lbl.SetMaxLines then lbl:SetMaxLines(2) end
             lbl:SetText(L[def.labelKey] or def.key)
 
             -- Transparent hit area covering both checkbox and label for easy clicking & hover tooltip
@@ -1771,6 +1783,7 @@ local function CreateOnboardingFrame()
             local recTxt = recPill:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
             recTxt:SetPoint("CENTER")
             recTxt:SetText("|cffE5B842" .. (L["ONBOARD_RECOMMENDED"] or "RECOMMENDED") .. "|r")
+            recPill:SetWidth(math.max(96, math.ceil((recTxt:GetStringWidth() or 76) + 18)))
         end
 
         local cTitle = c:CreateFontString(nil, "OVERLAY", "GameFontNormal")
@@ -2032,7 +2045,7 @@ VF:RegisterGameEvent("PLAYER_LOGIN", function()
     RegisterBlizzardSettingsPanel()
     if VF.db and VF.db.settings and VF.db.settings.showTimetableOnLogin == true then
         C_Timer.After(1.5, function()
-            Card:Show("local")
+            Card:ShowMode("local")
         end)
     end
     if VF.db and not IsOnboardingDoneForChar() then

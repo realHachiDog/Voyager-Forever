@@ -2,8 +2,9 @@
 local ADDON_NAME, VF = ...
 _G.VoyagerForever = VF
 
+local legacyGetAddOnMetadata = rawget(_G, "GetAddOnMetadata")
 local tocVersion = (C_AddOns and C_AddOns.GetAddOnMetadata and C_AddOns.GetAddOnMetadata(ADDON_NAME, "Version"))
-    or (GetAddOnMetadata and GetAddOnMetadata(ADDON_NAME, "Version"))
+    or (legacyGetAddOnMetadata and legacyGetAddOnMetadata(ADDON_NAME, "Version"))
 VF.version = (tocVersion and tocVersion ~= "" and tocVersion) or "1.0.1"
 VF.ADDON_NAME = ADDON_NAME
 VF.PREFIX = "VYF1"
@@ -148,7 +149,10 @@ function VF:ShortName(fullName)
 end
 
 function VF:GetPlayerFullName()
-    local name, realm = UnitFullName and UnitFullName("player")
+    local name, realm
+    if UnitFullName then
+        name, realm = UnitFullName("player")
+    end
     name = name or (UnitName and UnitName("player")) or "Unknown"
     realm = (realm and realm ~= "" and realm) or (GetNormalizedRealmName and GetNormalizedRealmName()) or (GetRealmName and GetRealmName()) or "Realm"
     realm = string.gsub(realm, "%s+", "")

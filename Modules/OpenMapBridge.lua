@@ -159,13 +159,38 @@ local function HookGameTooltip(api)
 
         local low1 = string.lower(line1)
         local kindHint = nil
-        if low1 == "boat" or low1 == "hajó" or low1 == "schiff" or low1 == "boot" then
+        local BOAT_KEYS = {
+            boat = true, ship = true, ferry = true,
+            ["hajó"] = true, schiff = true, boot = true,
+            bateau = true, navire = true, barco = true, nave = true,
+            ["корабль"] = true, ["судно"] = true,
+            ["배"] = true, ["선박"] = true, ["船"] = true, ["轮船"] = true, ["輪船"] = true,
+        }
+        local ZEP_KEYS = {
+            zeppelin = true, dirigeable = true, ["zepelín"] = true, zepelim = true,
+            ["дирижабль"] = true, ["비행선"] = true, ["飞艇"] = true, ["飛艇"] = true,
+        }
+        local AIR_KEYS = {
+            airship = true, ["léghajó"] = true, luftschiff = true,
+            ["aéronef"] = true, dirigible = true, aeronave = true,
+            ["воздушный корабль"] = true, ["飞船"] = true, ["飛船"] = true,
+        }
+        if BOAT_KEYS[low1] then
             kindHint = "boat"
-        elseif low1 == "zeppelin" then
+        elseif ZEP_KEYS[low1] then
             kindHint = "zeppelin"
-        elseif low1 == "airship" or low1 == "léghajó" or low1 == "luftschiff" then
+        elseif AIR_KEYS[low1] then
             kindHint = "airship"
-        else
+        elseif VF.Locales then
+            for _, loc in pairs(VF.Locales) do
+                if type(loc) == "table" then
+                    if loc.KIND_BOAT and string.lower(loc.KIND_BOAT) == low1 then kindHint = "boat"; break end
+                    if loc.KIND_ZEPPELIN and string.lower(loc.KIND_ZEPPELIN) == low1 then kindHint = "zeppelin"; break end
+                    if loc.KIND_AIRSHIP and string.lower(loc.KIND_AIRSHIP) == low1 then kindHint = "airship"; break end
+                end
+            end
+        end
+        if not kindHint then
             return
         end
 

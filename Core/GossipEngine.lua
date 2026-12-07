@@ -451,7 +451,8 @@ function Gossip:OnLocalCalibration(routeId, epochMs, seenAt)
     self:QueueYellDelta(routeId, epSec, seenAt, myHash, 3, nil, nil, true, false)
     if IsInGroup and IsInGroup() then
         local ch
-        if LE_PARTY_CATEGORY_INSTANCE and IsInGroup(LE_PARTY_CATEGORY_INSTANCE) then
+        local instCat = rawget(_G, "LE_PARTY_CATEGORY_INSTANCE")
+        if instCat and IsInGroup(instCat) then
             ch = "INSTANCE_CHAT"
         elseif IsInRaid and IsInRaid() then
             ch = "RAID"
@@ -489,7 +490,8 @@ end
 -- ============================================================================
 function Gossip:BroadcastToBNetFriends(routeId, epSec, seenAt, oHash4)
     if VF.db and VF.db.settings and VF.db.settings.enableP2PSync == false then return end
-    if not (BNSendGameData and C_BattleNet and C_BattleNet.GetFriendAccountInfo and BNGetNumFriends) then return end
+    local bnSend = (C_BattleNet and C_BattleNet.SendGameData) or rawget(_G, "BNSendGameData")
+    if not (bnSend and C_BattleNet and C_BattleNet.GetFriendAccountInfo and BNGetNumFriends) then return end
     local code = routeToShort[routeId] or routeId
     local rs = VF:GetRulesetKey()
     local wire = VF.Codec.CompressPayload(string.format("S|ttl=0|rs=%s|d=%s:%d:%d:%s", rs, code, epSec, math.max(0, GetServerTime() - seenAt), oHash4))
@@ -500,7 +502,7 @@ function Gossip:BroadcastToBNetFriends(routeId, epSec, seenAt, oHash4)
         local acc = C_BattleNet.GetFriendAccountInfo(i)
         local game = acc and acc.gameAccountInfo
         if game and game.isOnline and game.gameAccountID and game.clientProgram == "WoW" then
-            pcall(BNSendGameData, game.gameAccountID, PREFIX, wire)
+            pcall(bnSend, game.gameAccountID, PREFIX, wire)
             sent = sent + 1
             if sent >= 8 then break end
         end

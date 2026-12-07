@@ -731,6 +731,14 @@ function Transit:GetLocalCityTransports()
     local subZone  = string.lower((GetSubZoneText and GetSubZoneText()) or "")
     local lowerZone = realZone .. " " .. subZone
 
+    -- Language-independent capital city mapIDs (prevents 1000 yd bleed on all non-English clients!)
+    local HUB_MAP_MATCHES = {
+        [1453] = { ["stormwind harbor"] = true, ["stormwind"] = true }, -- Stormwind City
+        [1455] = { ["ironforge"] = true },                              -- Ironforge
+        [1454] = { ["orgrimmar"] = true },                              -- Orgrimmar
+        [1458] = { ["undercity"] = true },                              -- Undercity
+        [1457] = { ["rut'theran village"] = true },                     -- Darnassus
+    }
     -- Unambiguous hub zones: match strictly by terminal name (no 1000 yd bleed from neighboring zones!)
     local HUB_ZONE_MATCHES = {
         ["stormwind city"]        = { ["stormwind harbor"] = true, ["stormwind"] = true },
@@ -750,7 +758,8 @@ function Transit:GetLocalCityTransports()
         ["feathermoon stronghold"]= { ["feathermoon stronghold"] = true },
         ["steamwheedle port"]     = { ["steamwheedle port"] = true },
     }
-    local activeHubTerminals = HUB_ZONE_MATCHES[subZone] or HUB_ZONE_MATCHES[realZone]
+    local activeHubTerminals = (currentMapId and HUB_MAP_MATCHES[currentMapId])
+        or HUB_ZONE_MATCHES[subZone] or HUB_ZONE_MATCHES[realZone]
 
     local playerFactionBit = 3
     if UnitFactionGroup then
