@@ -132,4 +132,7 @@ VF.Locales["enUS"] = {
     SND_OFF                  = "Off",
     SET_FLIGHT_LAND_SND      = "Flight Landing Sound",
     SET_FLIGHT_LAND_SND_TIP  = "Sound alert played when your Flight Master taxi lands. Clicking an option previews the sound.",
+    SET_PUBLIC_YELL_SYNC     = "Public Proximity Sync (YELL)",
+    SET_PUBLIC_YELL_SYNC_TIP = "Share and receive schedules with nearby Voyager players via hidden YELL addon messages. Disable to keep sync strictly private to Guild, Party/Raid, and Battle.net friends.",
+    SET_SYNC_CONFIRM_YELL    = "Disabling Public Proximity Sync stops exchanging schedules with nearby players outside your Guild, Party/Raid, and Battle.net friends. In smaller guilds or solo play, timetables may take longer to populate.\n\nDisable Public Proximity Sync anyway?",
 }

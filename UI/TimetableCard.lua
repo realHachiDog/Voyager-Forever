@@ -1109,8 +1109,9 @@ local SETTING_SECTIONS = {
         isDangerZone = true,
         warnKey = "SET_SYNC_WARN_INLINE",
         items = {
-            { key = "enableP2PSync",         labelKey = "SET_P2P_SYNC",         tipKey = "SET_P2P_SYNC_TIP",         confirmDisableKey = "SET_SYNC_CONFIRM_P2P", default = true },
-            { key = "enableExternalHarvest", labelKey = "SET_EXTERNAL_HARVEST", tipKey = "SET_EXTERNAL_HARVEST_TIP", confirmDisableKey = "SET_SYNC_CONFIRM_EXT", default = true },
+            { key = "enableP2PSync",         labelKey = "SET_P2P_SYNC",         tipKey = "SET_P2P_SYNC_TIP",         confirmDisableKey = "SET_SYNC_CONFIRM_P2P",  default = true },
+            { key = "enablePublicYellSync",  labelKey = "SET_PUBLIC_YELL_SYNC", tipKey = "SET_PUBLIC_YELL_SYNC_TIP", confirmDisableKey = "SET_SYNC_CONFIRM_YELL", default = true },
+            { key = "enableExternalHarvest", labelKey = "SET_EXTERNAL_HARVEST", tipKey = "SET_EXTERNAL_HARVEST_TIP", confirmDisableKey = "SET_SYNC_CONFIRM_EXT",  default = true },
         },
     },
 }

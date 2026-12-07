@@ -132,4 +132,7 @@ VF.Locales["zhCN"] = {
     SND_OFF                  = "关闭",
     SET_FLIGHT_LAND_SND      = "飞行降落提示音",
     SET_FLIGHT_LAND_SND_TIP  = "飞行管理员航线降落时播放的提示音。点击选项可试听。",
+    SET_PUBLIC_YELL_SYNC     = "公共附近同步 (YELL)",
+    SET_PUBLIC_YELL_SYNC_TIP = "通过隐藏的 YELL 插件消息与附近 Voyager 玩家共享时刻表。关闭后仅与公会、小队/团队和战网好友同步。",
+    SET_SYNC_CONFIRM_YELL    = "关闭公共附近同步后，仅会与公会、小队/团队及战网好友交换时刻表。单人游玩时时刻表更新可能变慢。\n\n仍要关闭吗？",
 }

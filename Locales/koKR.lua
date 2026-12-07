@@ -132,4 +132,7 @@ VF.Locales["koKR"] = {
     SND_OFF                  = "끄기",
     SET_FLIGHT_LAND_SND      = "비행 착륙 알림음",
     SET_FLIGHT_LAND_SND_TIP  = "비행 조련사 비행이 도착해 착륙할 때 재생되는 알림음입니다. 클릭하면 미리 들을 수 있습니다.",
+    SET_PUBLIC_YELL_SYNC     = "공개 근거리 동기화 (YELL)",
+    SET_PUBLIC_YELL_SYNC_TIP = "숨겨진 YELL 애드온 메시지로 주변 Voyager 플레이어와 시간표를 공유합니다. 끄면 길드, 파티/공격대, Battle.net 친구와만 동기화됩니다.",
+    SET_SYNC_CONFIRM_YELL    = "공개 근거리 동기화를 끄면 길드, 파티/공격대, Battle.net 친구와만 시간표를 교환합니다. 솔로 플레이 시 시간표가 채워지는 데 더 오래 걸릴 수 있습니다.\n\n그래도 끄시겠습니까?",
 }

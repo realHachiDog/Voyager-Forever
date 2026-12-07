@@ -132,4 +132,7 @@ VF.Locales["frFR"] = {
     SND_OFF                  = "Désactivé",
     SET_FLIGHT_LAND_SND      = "Son d'atterrissage (Vol)",
     SET_FLIGHT_LAND_SND_TIP  = "Alerte sonore jouée à l'atterrissage d'un vol. Cliquer sur une option permet de l'écouter.",
+    SET_PUBLIC_YELL_SYNC     = "Sync publique de proximité (YELL)",
+    SET_PUBLIC_YELL_SYNC_TIP = "Partage les horaires avec les joueurs Voyager proches via YELL caché. Désactiver limite la sync à la Guilde, Groupe/Raid et amis Battle.net.",
+    SET_SYNC_CONFIRM_YELL    = "Désactiver la sync publique limite les échanges à votre Guilde, Groupe/Raid et amis Battle.net. En solo ou petite guilde, les horaires mettront plus de temps à se remplir.\n\nDésactiver quand même ?",
 }

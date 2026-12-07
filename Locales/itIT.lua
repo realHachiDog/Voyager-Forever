@@ -132,4 +132,7 @@ VF.Locales["itIT"] = {
     SND_OFF                  = "Disattivato",
     SET_FLIGHT_LAND_SND      = "Suono atterraggio (Volo)",
     SET_FLIGHT_LAND_SND_TIP  = "Avviso sonoro riprodotto all'atterraggio del volo. Clicca su un'opzione per l'anteprima.",
+    SET_PUBLIC_YELL_SYNC     = "Sync pubblica di prossimità (YELL)",
+    SET_PUBLIC_YELL_SYNC_TIP = "Condivide gli orari con i giocatori Voyager vicini tramite YELL nascosto. Disattivalo per sincronizzare solo con Gilda, Gruppo/Incursione e amici Battle.net.",
+    SET_SYNC_CONFIRM_YELL    = "Disattivando la sync pubblica scambierai orari solo con Gilda, Gruppo/Incursione e amici Battle.net. Giocando da solo gli orari si aggiorneranno più lentamente.\n\nDisattivare comunque?",
 }

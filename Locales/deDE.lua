@@ -132,4 +132,7 @@ VF.Locales["deDE"] = {
     SND_OFF                  = "Aus",
     SET_FLIGHT_LAND_SND      = "Flug-Landeton",
     SET_FLIGHT_LAND_SND_TIP  = "Hinweiston, der abgespielt wird, wenn dein Flugmeister-Flug landet. Klick spielt eine Vorschau ab.",
+    SET_PUBLIC_YELL_SYNC     = "Öffentliche Nähe-Sync (YELL)",
+    SET_PUBLIC_YELL_SYNC_TIP = "Teilt Fahrpläne mit nahen Voyager-Spielern über versteckte YELL-Addon-Nachrichten. Deaktivieren beschränkt Sync auf Gilde, Gruppe/Schlachtzug und Battle.net-Freunde.",
+    SET_SYNC_CONFIRM_YELL    = "Ohne öffentliche Nähe-Sync werden Fahrpläne nur noch mit Gilde, Gruppe/Schlachtzug und Battle.net-Freunden geteilt. Im Solospiel füllen sich Fahrpläne dadurch langsamer.\n\nTrotzdem deaktivieren?",
 }

@@ -132,4 +132,7 @@ VF.Locales["esES"] = {
     SND_OFF                  = "Desactivado",
     SET_FLIGHT_LAND_SND      = "Sonido al aterrizar (Vuelo)",
     SET_FLIGHT_LAND_SND_TIP  = "Aviso sonoro reproducido al aterrizar de un vuelo. Haz clic en una opción para escucharlo.",
+    SET_PUBLIC_YELL_SYNC     = "Sincronización pública (YELL)",
+    SET_PUBLIC_YELL_SYNC_TIP = "Comparte horarios con jugadores cercanos de Voyager por YELL oculto. Desactívalo para sincronizar solo con Hermandad, Grupo/Banda y amigos de Battle.net.",
+    SET_SYNC_CONFIRM_YELL    = "Al desactivar la sincronización pública solo recibirás datos de tu Hermandad, Grupo/Banda y amigos de Battle.net. Jugando solo, los horarios tardarán más en llenarse.\n\n¿Desactivar de todos modos?",
 }

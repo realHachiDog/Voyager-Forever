@@ -132,4 +132,7 @@ VF.Locales["huHU"] = {
     SND_OFF                  = "Ki",
     SET_FLIGHT_LAND_SND      = "Leszállási hang (Repülés)",
     SET_FLIGHT_LAND_SND_TIP  = "Hangjelzés, amikor a Flight Master repülés végén leszállsz. Rákattintva előhallgatható.",
+    SET_PUBLIC_YELL_SYNC     = "Publikus közelségi szinkron (YELL)",
+    SET_PUBLIC_YELL_SYNC_TIP = "Menetrendek megosztása közeli Voyager játékosokkal rejtett YELL csatornán. Kikapcsolva csak a Guild, Party/Raid és Battle.net barátok szinkronja marad aktív.",
+    SET_SYNC_CONFIRM_YELL    = "Ha kikapcsolod a Publikus közelségi szinkront, csak a Guildeddel, Party/Raideddel és Battle.net barátaiddal fogsz adatot cserélni. Kisebb guildben vagy szólóban lassabban frissülhetnek a menetrendek.\n\nBiztosan kikapcsolod?",
 }

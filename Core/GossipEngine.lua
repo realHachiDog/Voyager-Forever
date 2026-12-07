@@ -139,7 +139,7 @@ local function CanSendYell(now, isActiveWave, isCarryRetry)
 end
 
 function Gossip:SendYellSafe(plainPayload, isActiveWave, isCarryRetry)
-    if VF.db and VF.db.settings and VF.db.settings.enableP2PSync == false then return false end
+    if VF.db and VF.db.settings and (VF.db.settings.enableP2PSync == false or VF.db.settings.enablePublicYellSync == false) then return false end
     local now = GetTime()
     if not CanSendYell(now, isActiveWave, isCarryRetry) then return false end
     local wire = VF.Codec.CompressPayload(plainPayload)
@@ -308,6 +308,7 @@ end
 
 function Gossip:QueueYellDelta(routeId, epSec, seenAt, oHash4, nextTTL, senderGridX, senderGridY, isLocalTier1, isCarryRetry, bypassSeen)
     if nextTTL < 0 then return end
+    if VF.db and VF.db.settings and (VF.db.settings.enableP2PSync == false or VF.db.settings.enablePublicYellSync == false) then return end
     local gKey = QuantizedGossipKey("Y", routeId, epSec)
     if not isCarryRetry and not bypassSeen and VF.Database and VF.Database:HasGossipSeen(gKey, 900) then return end
 
@@ -537,6 +538,7 @@ end
 -- ============================================================================
 local function HandleInbound(wire, channel, sender)
     if VF.db and VF.db.settings and VF.db.settings.enableP2PSync == false then return end
+    if channel == "YELL" and VF.db and VF.db.settings and VF.db.settings.enablePublicYellSync == false then return end
     if type(wire) ~= "string" or #wire == 0 or #wire > MAX_FRAME_BYTES then return end
     local myFull = VF:GetPlayerFullName()
     if sender and (sender == myFull or VF:ShortName(sender) == VF:ShortName(myFull)) then return end

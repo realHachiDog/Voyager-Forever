@@ -33,6 +33,7 @@ function Database:Init()
         showTimetableOnLogin  = false,
         showSeasonalEffects   = true,
         enableP2PSync         = true,
+        enablePublicYellSync  = true,
         enableExternalHarvest = true,
         arrivalSound          = "boat_dock",
         flightLandingSound    = "off",
