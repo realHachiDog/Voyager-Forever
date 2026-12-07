@@ -1,10 +1,10 @@
-### Voyager: Forever — v1.0.1 (Upcoming)
+### Voyager: Forever — v1.0.1
 
 - **Bug Fix — Local Timetable Row Tooltip Trust Tier:** Fixed `TimetableCard` reading `item.tier` instead of `item.trustTier`, so Local City Timetable row tooltips now accurately display `Local`, `Guild/BNet`, or `Public` instead of always showing `Public`.
 - **Bug Fix — Combat While Riding Boats/Tram:** Keep `lastCarriedAt` refreshed while in combat (`InCombatLockdown`) during an active ride so dueling or fighting on a boat/tram for >12s no longer falsely marks the ride as abandoned when combat ends.
 - **Bug Fix — Aborted Flight Duration Guard:** Added a `>= 50%` minimum duration guard before saving learned `flightTimes`, preventing disconnects or mid-flight teleports from overwriting accurate flight durations with truncated times.
 - **Performance Polish — Idle Tooltip Ticker Cleanup:** Properly cancel `hoverTicker` (`WorldMapPins`) and `hubTooltipTicker` (`TransitTimerBar`) as soon as the cursor leaves a pin/pier badge or the tooltip closes.
-- **New — Prominent World Refresh (`ShardTransferImminentFrame`) Banner:** Automatically detects when Blizzard's World Refresh countdown is active on a closing shard, hides misleading dock countdown bars while waiting at any pier (even with zero timetable data!), and displays a large, prominent amber warning banner showing the live World Refresh countdown (*"! World refresh in N Minutes"*) plus *"! Ships may be delayed until World Refresh finishes"* — then seamlessly restores normal boat timers the moment the refresh completes. Also shown in the Timetable Card footer.
+- **New — Prominent World Refresh (`ShardTransferImminentFrame`) Banner:** Automatically detects when Blizzard's World Refresh countdown is active on a closing shard, hides misleading dock countdown bars while waiting at any pier (even with zero timetable data), and displays a prominent amber warning banner showing the live World Refresh countdown (*"World refresh in N Minutes"*) plus *"Ships may be delayed until World Refresh finishes"* — with full-width adaptive winter snowdrift — then seamlessly restores normal boat timers the moment the refresh completes. Also shown in the Timetable Card footer.
 
 ---
 

@@ -4,7 +4,7 @@ _G.VoyagerForever = VF
 
 local tocVersion = (C_AddOns and C_AddOns.GetAddOnMetadata and C_AddOns.GetAddOnMetadata(ADDON_NAME, "Version"))
     or (GetAddOnMetadata and GetAddOnMetadata(ADDON_NAME, "Version"))
-VF.version = (tocVersion and tocVersion ~= "" and tocVersion) or "1.0.0"
+VF.version = (tocVersion and tocVersion ~= "" and tocVersion) or "1.0.1"
 VF.ADDON_NAME = ADDON_NAME
 VF.PREFIX = "VYF1"
 
