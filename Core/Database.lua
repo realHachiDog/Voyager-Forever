@@ -34,6 +34,8 @@ function Database:Init()
         showSeasonalEffects   = true,
         enableP2PSync         = true,
         enableExternalHarvest = true,
+        arrivalSound          = "boat_dock",
+        flightLandingSound    = "off",
         language              = "AUTO",
         debug                 = false,
     }

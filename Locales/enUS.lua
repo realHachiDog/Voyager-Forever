@@ -127,4 +127,9 @@ VF.Locales["enUS"] = {
     CMD_RESET_DONE           = "Window positions reset to default.",
     DRIFT_NONE               = "No drift telemetry yet. Ride the same route twice at least 1 hour apart.",
     WORLD_REFRESH_WARN       = "Ships may be delayed until World Refresh finishes",
+    SET_ARRIVAL_SOUND        = "Departure Sound",
+    SET_ARRIVAL_SOUND_TIP    = "Warning sound played 20s before a boat, zeppelin, or airship departs while waiting on its dock. Clicking an option previews the sound.",
+    SND_OFF                  = "Off",
+    SET_FLIGHT_LAND_SND      = "Flight Landing Sound",
+    SET_FLIGHT_LAND_SND_TIP  = "Sound alert played when your Flight Master taxi lands. Clicking an option previews the sound.",
 }

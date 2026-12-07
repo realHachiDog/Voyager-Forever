@@ -127,4 +127,9 @@ VF.Locales["esES"] = {
     CMD_RESET_DONE           = "Posiciones de ventanas restablecidas.",
     DRIFT_NONE               = "Aún no hay datos de deriva. Viaja en la misma ruta dos veces con al menos 1 hora de diferencia.",
     WORLD_REFRESH_WARN       = "Los barcos pueden retrasarse hasta que termine el World Refresh",
+    SET_ARRIVAL_SOUND        = "Sonido de salida",
+    SET_ARRIVAL_SOUND_TIP    = "Sonido de aviso 20s antes de la salida de un barco, zepelín o aeronave mientras esperas en el muelle. Haz clic para escucharlo.",
+    SND_OFF                  = "Desactivado",
+    SET_FLIGHT_LAND_SND      = "Sonido al aterrizar (Vuelo)",
+    SET_FLIGHT_LAND_SND_TIP  = "Aviso sonoro reproducido al aterrizar de un vuelo. Haz clic en una opción para escucharlo.",
 }

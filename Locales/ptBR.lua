@@ -127,4 +127,9 @@ VF.Locales["ptBR"] = {
     CMD_RESET_DONE           = "Posições das janelas redefinidas.",
     DRIFT_NONE               = "Ainda sem dados de desvio. Viaje na mesma rota duas vezes com pelo menos 1 hora de diferença.",
     WORLD_REFRESH_WARN       = "Barcos podem atrasar até o fim do World Refresh",
+    SET_ARRIVAL_SOUND        = "Som de partida",
+    SET_ARRIVAL_SOUND_TIP    = "Aviso sonoro 20s antes da partida de um barco, zepelim ou aeronave enquanto espera no píer. Clique para ouvir.",
+    SND_OFF                  = "Desligado",
+    SET_FLIGHT_LAND_SND      = "Som ao pousar (Voo)",
+    SET_FLIGHT_LAND_SND_TIP  = "Alerta sonoro tocado ao pousar de um voo. Clique em uma opção para ouvir.",
 }

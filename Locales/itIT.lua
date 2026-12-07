@@ -127,4 +127,9 @@ VF.Locales["itIT"] = {
     CMD_RESET_DONE           = "Posizioni delle finestre ripristinate.",
     DRIFT_NONE               = "Nessun dato di deriva ancora. Percorri la stessa rotta due volte ad almeno 1 ora di distanza.",
     WORLD_REFRESH_WARN       = "Le navi possono subire ritardi fino al termine del World Refresh",
+    SET_ARRIVAL_SOUND        = "Suono partenza",
+    SET_ARRIVAL_SOUND_TIP    = "Avviso sonoro 20s prima della partenza di una nave, dirigibile o aeronave mentre aspetti sul molo. Clicca per l'anteprima.",
+    SND_OFF                  = "Disattivato",
+    SET_FLIGHT_LAND_SND      = "Suono atterraggio (Volo)",
+    SET_FLIGHT_LAND_SND_TIP  = "Avviso sonoro riprodotto all'atterraggio del volo. Clicca su un'opzione per l'anteprima.",
 }

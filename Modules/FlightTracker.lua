@@ -258,6 +258,12 @@ local function UpdateActiveFlight()
             activeFlight = nil
             StopFlightTicker()
             if VF.TimerBar and VF.TimerBar.Hide then VF.TimerBar:Hide() end
+            if VF.db and VF.db.settings and VF.PlayArrivalSound then
+                local snd = VF.db.settings.flightLandingSound
+                if snd and snd ~= "off" and snd ~= false then
+                    VF:PlayArrivalSound(snd == true and "alarm_3" or snd)
+                end
+            end
         elseif (now - activeFlight.clickedAt) > 6 then
             -- Flight never started (e.g. not enough copper or cancelled)
             activeFlight = nil

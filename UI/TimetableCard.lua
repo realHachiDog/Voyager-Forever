@@ -1123,6 +1123,19 @@ local function GetSettingValue(def)
     return def.default ~= false
 end
 
+local soundDropdownButtons = {}
+
+local function GetArrivalSoundDisplayLabel(key)
+    local L = VF.L
+    local list = VF.ARRIVAL_SOUNDS or {}
+    for _, opt in ipairs(list) do
+        if opt.key == key then
+            return opt.label or (opt.labelKey and L[opt.labelKey]) or key
+        end
+    end
+    return L["SND_OFF"] or "Off"
+end
+
 local function SyncAllSettingCheckboxes()
     for _, sec in ipairs(SETTING_SECTIONS) do
         for _, def in ipairs(sec.items) do
@@ -1140,6 +1153,13 @@ local function SyncAllSettingCheckboxes()
     for _, btn in ipairs(langDropdownButtons) do
         if btn and btn.valText then
             btn.valText:SetText(langText)
+        end
+    end
+    for _, btn in ipairs(soundDropdownButtons) do
+        if btn and btn.valText and btn._settingKey then
+            local raw = VF.db and VF.db.settings and VF.db.settings[btn._settingKey]
+            local cur = (type(raw) == "string" and raw) or (raw == true and "alarm_3") or btn._defaultKey or "off"
+            btn.valText:SetText(GetArrivalSoundDisplayLabel(cur))
         end
     end
 end
@@ -1222,6 +1242,86 @@ local function CreateLanguageDropdown(parent, width)
     parent:HookScript("OnHide", function() menu:Hide() end)
 
     langDropdownButtons[#langDropdownButtons + 1] = btn
+    return btn
+end
+
+local function CreateSoundDropdown(parent, width, settingKey, defaultKey, titleKey, tipKey)
+    local L = VF.L
+    local list = VF.ARRIVAL_SOUNDS or {}
+    local btn = CreateFrame("Button", nil, parent, "BackdropTemplate")
+    btn:SetSize(width or 165, 24)
+    btn._settingKey = settingKey
+    btn._defaultKey = defaultKey
+    btn:SetBackdrop({
+        bgFile   = "Interface\\Buttons\\WHITE8x8",
+        edgeFile = "Interface\\Buttons\\WHITE8x8",
+        edgeSize = 1,
+    })
+    btn:SetBackdropColor(0.09, 0.12, 0.19, 0.96)
+    btn:SetBackdropBorderColor(0.45, 0.52, 0.65, 0.85)
+
+    local rawSnd = VF.db and VF.db.settings and VF.db.settings[settingKey]
+    local curSnd = (type(rawSnd) == "string" and rawSnd) or (rawSnd == true and "alarm_3") or defaultKey
+    local valText = btn:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    valText:SetPoint("LEFT", btn, "LEFT", 8, 0)
+    valText:SetPoint("RIGHT", btn, "RIGHT", -20, 0)
+    valText:SetJustifyH("LEFT")
+    valText:SetWordWrap(false)
+    valText:SetText(GetArrivalSoundDisplayLabel(curSnd))
+    btn.valText = valText
+
+    local arrow = btn:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    arrow:SetPoint("RIGHT", btn, "RIGHT", -6, 0)
+    arrow:SetText("|cffE5B842v|r")
+
+    local menu = CreateFrame("Frame", nil, btn, "BackdropTemplate")
+    menu:SetPoint("TOPLEFT", btn, "BOTTOMLEFT", 0, -2)
+    menu:SetSize(width or 165, #list * 20 + 8)
+    menu:SetFrameStrata("TOOLTIP")
+    menu:SetBackdrop({
+        bgFile   = "Interface\\Buttons\\WHITE8x8",
+        edgeFile = "Interface\\Buttons\\WHITE8x8",
+        edgeSize = 1,
+    })
+    menu:SetBackdropColor(0.06, 0.08, 0.13, 0.98)
+    menu:SetBackdropBorderColor(0.85, 0.68, 0.25, 0.85)
+    menu:Hide()
+
+    for i, opt in ipairs(list) do
+        local item = CreateFrame("Button", nil, menu)
+        item:SetSize((width or 165) - 4, 20)
+        item:SetPoint("TOPLEFT", menu, "TOPLEFT", 2, -4 - (i - 1) * 20)
+        local hl = item:CreateTexture(nil, "HIGHLIGHT")
+        hl:SetAllPoints()
+        hl:SetColorTexture(0.85, 0.68, 0.25, 0.22)
+        local txt = item:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+        txt:SetPoint("LEFT", item, "LEFT", 6, 0)
+        txt:SetText(opt.label or (opt.labelKey and L[opt.labelKey]) or opt.key)
+        item:SetScript("OnClick", function()
+            menu:Hide()
+            if VF.db and VF.db.settings then
+                VF.db.settings[settingKey] = opt.key
+            end
+            SyncAllSettingCheckboxes()
+            if opt.key ~= "off" and VF.PlayArrivalSound then
+                VF:PlayArrivalSound(opt.key)
+            end
+        end)
+    end
+
+    btn:SetScript("OnClick", function()
+        if menu:IsShown() then menu:Hide() else menu:Show() end
+    end)
+    btn:SetScript("OnEnter", function(self)
+        GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+        GameTooltip:AddLine("|cffE5B842" .. (L[titleKey] or settingKey) .. "|r")
+        GameTooltip:AddLine(L[tipKey] or "", 0.85, 0.90, 0.95, true)
+        GameTooltip:Show()
+    end)
+    btn:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    parent:HookScript("OnHide", function() menu:Hide() end)
+
+    soundDropdownButtons[#soundDropdownButtons + 1] = btn
     return btn
 end
 
@@ -1373,7 +1473,7 @@ local function CreateSettingsFrame()
     if settingsFrame then return settingsFrame end
     local L = VF.L
     local f = CreateFrame("Frame", "VoyagerForeverSettingsFrame", UIParent, "BackdropTemplate")
-    f:SetSize(610, 484)
+    f:SetSize(610, 512)
     f:SetPoint("CENTER", UIParent, "CENTER", 0, 40)
     f:SetFrameStrata("DIALOG")
     f:SetClampedToScreen(true)
@@ -1398,7 +1498,7 @@ local function CreateSettingsFrame()
 
     local title = f:CreateFontString(nil, "OVERLAY", "GameFontNormal")
     title:SetPoint("LEFT", hdr, "LEFT", 12, 0)
-    title:SetText("|cffE5B842" .. L["SETTINGS_TITLE"] .. "|r  |cff94A3B8v" .. (VF.VERSION or "1.0.0") .. "|r")
+    title:SetText("|cffE5B842" .. L["SETTINGS_TITLE"] .. "|r  |cff94A3B8v" .. (VF.version or "1.0.1") .. "|r")
 
     local closeBtn = CreateFrame("Button", nil, f)
     closeBtn:SetSize(22, 22)
@@ -1416,11 +1516,23 @@ local function CreateSettingsFrame()
 
     PopulateCategorizedSettings(f, settingsChecks, -62, 14, 314, 282, 28, 24, "GameFontHighlightSmall")
 
+    local sndLbl = f:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+    sndLbl:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", 16, 82)
+    sndLbl:SetText("|cffE5B842" .. (L["SET_ARRIVAL_SOUND"] or "Departure Sound") .. ":|r")
+    local sndDD = CreateSoundDropdown(f, 165, "arrivalSound", "boat_dock", "SET_ARRIVAL_SOUND", "SET_ARRIVAL_SOUND_TIP")
+    sndDD:SetPoint("LEFT", sndLbl, "RIGHT", 8, 0)
+
+    local flSndLbl = f:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+    flSndLbl:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", 314, 82)
+    flSndLbl:SetText("|cffE5B842" .. (L["SET_FLIGHT_LAND_SND"] or "Flight Landing Sound") .. ":|r")
+    local flSndDD = CreateSoundDropdown(f, 155, "flightLandingSound", "off", "SET_FLIGHT_LAND_SND", "SET_FLIGHT_LAND_SND_TIP")
+    flSndDD:SetPoint("LEFT", flSndLbl, "RIGHT", 8, 0)
+
     local langLbl = f:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-    langLbl:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", 16, 52)
+    langLbl:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", 16, 50)
     langLbl:SetText("|cffE5B842" .. (L["SET_LANGUAGE"] or "Interface Language") .. ":|r")
     local langDD = CreateLanguageDropdown(f, 185)
-    langDD:SetPoint("LEFT", langLbl, "RIGHT", 10, 0)
+    langDD:SetPoint("LEFT", langLbl, "RIGHT", 8, 0)
 
     local resetBtn = CreateFrame("Button", nil, f, "BackdropTemplate")
     resetBtn:SetSize(210, 26)
@@ -1487,15 +1599,27 @@ local function RegisterBlizzardSettingsPanel()
 
     local bottomY = PopulateCategorizedSettings(panel, blizzSettingsChecks, -78, 16, 316, 284, 30, 26, "GameFontHighlightSmall")
 
+    local sndLbl = panel:CreateFontString(nil, "ARTWORK", "GameFontNormal")
+    sndLbl:SetPoint("TOPLEFT", panel, "TOPLEFT", 16, bottomY - 6)
+    sndLbl:SetText("|cffE5B842" .. (L["SET_ARRIVAL_SOUND"] or "Departure Sound") .. ":|r")
+    local sndDD = CreateSoundDropdown(panel, 165, "arrivalSound", "boat_dock", "SET_ARRIVAL_SOUND", "SET_ARRIVAL_SOUND_TIP")
+    sndDD:SetPoint("LEFT", sndLbl, "RIGHT", 8, 0)
+
+    local flSndLbl = panel:CreateFontString(nil, "ARTWORK", "GameFontNormal")
+    flSndLbl:SetPoint("TOPLEFT", panel, "TOPLEFT", 316, bottomY - 6)
+    flSndLbl:SetText("|cffE5B842" .. (L["SET_FLIGHT_LAND_SND"] or "Flight Landing Sound") .. ":|r")
+    local flSndDD = CreateSoundDropdown(panel, 155, "flightLandingSound", "off", "SET_FLIGHT_LAND_SND", "SET_FLIGHT_LAND_SND_TIP")
+    flSndDD:SetPoint("LEFT", flSndLbl, "RIGHT", 8, 0)
+
     local langLbl = panel:CreateFontString(nil, "ARTWORK", "GameFontNormal")
-    langLbl:SetPoint("TOPLEFT", panel, "TOPLEFT", 16, bottomY - 6)
+    langLbl:SetPoint("TOPLEFT", panel, "TOPLEFT", 16, bottomY - 38)
     langLbl:SetText("|cffE5B842" .. (L["SET_LANGUAGE"] or "Interface Language") .. ":|r")
-    local langDD = CreateLanguageDropdown(panel, 195)
-    langDD:SetPoint("LEFT", langLbl, "RIGHT", 10, 0)
+    local langDD = CreateLanguageDropdown(panel, 185)
+    langDD:SetPoint("LEFT", langLbl, "RIGHT", 8, 0)
 
     local resetBtn = CreateFrame("Button", nil, panel, "UIPanelButtonTemplate")
     resetBtn:SetSize(210, 26)
-    resetBtn:SetPoint("TOPLEFT", panel, "TOPLEFT", 16, bottomY - 40)
+    resetBtn:SetPoint("TOPLEFT", panel, "TOPLEFT", 16, bottomY - 72)
     resetBtn:SetText(L["SET_RESET_POS"])
     resetBtn:SetScript("OnClick", ResetAllPositions)
 

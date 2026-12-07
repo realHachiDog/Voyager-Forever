@@ -127,4 +127,9 @@ VF.Locales["frFR"] = {
     CMD_RESET_DONE           = "Positions des fenêtres réinitialisées.",
     DRIFT_NONE               = "Pas encore de données de dérive. Prenez la même ligne deux fois à au moins 1 heure d'intervalle.",
     WORLD_REFRESH_WARN       = "Les trajets peuvent être retardés jusqu'à la fin du World Refresh",
+    SET_ARRIVAL_SOUND        = "Son de départ",
+    SET_ARRIVAL_SOUND_TIP    = "Alerte sonore jouée 20s avant le départ d'un bateau, zeppelin ou dirigeable en attendant sur le quai. Cliquer permet d'écouter.",
+    SND_OFF                  = "Désactivé",
+    SET_FLIGHT_LAND_SND      = "Son d'atterrissage (Vol)",
+    SET_FLIGHT_LAND_SND_TIP  = "Alerte sonore jouée à l'atterrissage d'un vol. Cliquer sur une option permet de l'écouter.",
 }

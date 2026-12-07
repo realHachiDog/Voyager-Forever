@@ -9,6 +9,29 @@ VF.version = (tocVersion and tocVersion ~= "" and tocVersion) or "1.0.1"
 VF.ADDON_NAME = ADDON_NAME
 VF.PREFIX = "VYF1"
 
+-- Built-in WoW SoundKitIDs for optional dock arrival alerts (0 external audio files)
+VF.ARRIVAL_SOUNDS = {
+    { key = "off",       soundId = 0,     labelKey = "SND_OFF" },
+    { key = "boat_dock", soundId = 5495,  label = "Boat Docking Warning" },
+    { key = "alarm_2",   soundId = 12867, label = "Alarm Clock 2" },
+    { key = "alarm_3",   soundId = 12889, label = "Alarm Clock 3" },
+    { key = "map_ping",  soundId = 3175,  label = "Map Ping" },
+    { key = "bell_toll", soundId = 7234,  label = "Dwarf / Gnome Bell" },
+}
+
+function VF:PlayArrivalSound(overrideKey)
+    local key = overrideKey or (VF.db and VF.db.settings and VF.db.settings.arrivalSound) or "boat_dock"
+    if key == "off" then return end
+    for _, opt in ipairs(VF.ARRIVAL_SOUNDS) do
+        if opt.key == key and opt.soundId and opt.soundId > 0 then
+            if PlaySound then
+                pcall(PlaySound, opt.soundId, "Master")
+            end
+            return
+        end
+    end
+end
+
 -- Locale initialization (defaults to client locale if available, else enUS; supports saved override)
 local LOCALE_FALLBACKS = { enGB = "enUS", esMX = "esES" }
 local clientLocale = (GetLocale and GetLocale()) or "enUS"

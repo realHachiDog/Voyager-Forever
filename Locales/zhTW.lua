@@ -127,4 +127,9 @@ VF.Locales["zhTW"] = {
     CMD_RESET_DONE           = "視窗位置已重置為預設。",
     DRIFT_NONE               = "尚無時鐘偏移資料。請間隔至少 1 小時搭乘同一路線兩次。",
     WORLD_REFRESH_WARN       = "世界刷新完成前船隻可能會延誤",
+    SET_ARRIVAL_SOUND        = "出發提示音",
+    SET_ARRIVAL_SOUND_TIP    = "在碼頭等待時於船隻或飛艇出發前20秒播放的提示音。點擊選項可試聽。",
+    SND_OFF                  = "關閉",
+    SET_FLIGHT_LAND_SND      = "飛行降落提示音",
+    SET_FLIGHT_LAND_SND_TIP  = "飛行管理員航線降落時播放的提示音。點擊選項可試聽。",
 }

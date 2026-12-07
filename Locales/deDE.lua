@@ -127,4 +127,9 @@ VF.Locales["deDE"] = {
     CMD_RESET_DONE           = "Fensterpositionen zurückgesetzt.",
     DRIFT_NONE               = "Noch keine Drift-Daten. Fahre dieselbe Route zweimal im Abstand von mind. 1 Stunde.",
     WORLD_REFRESH_WARN       = "Schiffe können sich bis zum World-Refresh verzögern",
+    SET_ARRIVAL_SOUND        = "Abfahrtston",
+    SET_ARRIVAL_SOUND_TIP    = "Warnton 20 Sek. vor Abfahrt eines Schiffs, Zeppelins oder Luftschiffs, solange du am Pier wartest. Klick spielt eine Vorschau ab.",
+    SND_OFF                  = "Aus",
+    SET_FLIGHT_LAND_SND      = "Flug-Landeton",
+    SET_FLIGHT_LAND_SND_TIP  = "Hinweiston, der abgespielt wird, wenn dein Flugmeister-Flug landet. Klick spielt eine Vorschau ab.",
 }

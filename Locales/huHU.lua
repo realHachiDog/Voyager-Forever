@@ -127,4 +127,9 @@ VF.Locales["huHU"] = {
     CMD_RESET_DONE           = "Ablakpozíciók visszaállítva alaphelyzetbe.",
     DRIFT_NONE               = "Még nincs drift adat. Utazz ugyanazon a járaton kétszer, legalább 1 óra eltéréssel.",
     WORLD_REFRESH_WARN       = "A járatok késhetnek a Világ-frissítés végéig",
+    SET_ARRIVAL_SOUND        = "Indulási hang",
+    SET_ARRIVAL_SOUND_TIP    = "Figyelmeztető hang 20 mp-cel hajó, zeppelin vagy léghajó indulása előtt, amíg a stégen vársz. Rákattintva előhallgatható.",
+    SND_OFF                  = "Ki",
+    SET_FLIGHT_LAND_SND      = "Leszállási hang (Repülés)",
+    SET_FLIGHT_LAND_SND_TIP  = "Hangjelzés, amikor a Flight Master repülés végén leszállsz. Rákattintva előhallgatható.",
 }

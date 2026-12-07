@@ -127,4 +127,9 @@ VF.Locales["zhCN"] = {
     CMD_RESET_DONE           = "窗口位置已重置为默认。",
     DRIFT_NONE               = "暂无时钟偏移数据。请间隔至少 1 小时乘坐同一路线两次。",
     WORLD_REFRESH_WARN       = "世界刷新完成前船只可能会延误",
+    SET_ARRIVAL_SOUND        = "出发提示音",
+    SET_ARRIVAL_SOUND_TIP    = "在码头等待时于船只或飞艇出发前20秒播放的提示音。点击选项可试听。",
+    SND_OFF                  = "关闭",
+    SET_FLIGHT_LAND_SND      = "飞行降落提示音",
+    SET_FLIGHT_LAND_SND_TIP  = "飞行管理员航线降落时播放的提示音。点击选项可试听。",
 }

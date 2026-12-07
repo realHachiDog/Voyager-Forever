@@ -127,4 +127,9 @@ VF.Locales["koKR"] = {
     CMD_RESET_DONE           = "창 위치가 기본값으로 초기화되었습니다.",
     DRIFT_NONE               = "아직 드리프트 데이터가 없습니다. 같은 노선을 최소 1시간 간격으로 두 번 탑승하세요.",
     WORLD_REFRESH_WARN       = "World Refresh 완료 전까지 배가 지연될 수 있습니다",
+    SET_ARRIVAL_SOUND        = "출발 알림음",
+    SET_ARRIVAL_SOUND_TIP    = "부두에서 대기 중 배, 비행선 출발 20초 전에 재생되는 경고음입니다. 클릭하면 미리 들을 수 있습니다.",
+    SND_OFF                  = "끄기",
+    SET_FLIGHT_LAND_SND      = "비행 착륙 알림음",
+    SET_FLIGHT_LAND_SND_TIP  = "비행 조련사 비행이 도착해 착륙할 때 재생되는 알림음입니다. 클릭하면 미리 들을 수 있습니다.",
 }

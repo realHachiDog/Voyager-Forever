@@ -17,6 +17,7 @@ local lastSpeed = 0
 local rideSamples = {}
 local timedRides = {}
 local lastBoardingSignal = {}
+local lastDepartSoundSignal = {}
 
 -- High-Precision Sub-Millisecond Server Clock (strictly GetServerTime(), never local time())
 local serverTimeOffset = nil
@@ -1354,6 +1355,14 @@ function Transit:UpdateLoop()
                         if not lastBoardingSignal[bKey] or (GetTime() - lastBoardingSignal[bKey]) > 60 then
                             lastBoardingSignal[bKey] = GetTime()
                             VF:Emit("BOARDING_STARTED", dock.serviceId, dock.side)
+                        end
+                        -- Departure warning sound: ONLY for boats, zeppelins, and airships (NOT Deeprun Tram),
+                        -- ONLY while standing on the pier/dock (not onboard, not in city), and 20s before departure.
+                        if dock.kind ~= "tram" and remSec > 0 and remSec <= 20 then
+                            if not lastDepartSoundSignal[bKey] or (GetTime() - lastDepartSoundSignal[bKey]) > 60 then
+                                lastDepartSoundSignal[bKey] = GetTime()
+                                if VF.PlayArrivalSound then VF:PlayArrivalSound() end
+                            end
                         end
                     end
 
