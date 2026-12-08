@@ -52,13 +52,26 @@ end
 local function GetOrCreatePin(parent, index)
     if pinPool[index] then return pinPool[index] end
     local b = CreateFrame("Button", nil, parent)
-    b:SetSize(22, 22)
+    b:SetSize(30, 30)
     -- Blizzard's MapCanvas detail/fog tiles & POIs sit at FrameLevel 2000+; place pins cleanly above tiles (2350)
     b:SetFrameLevel(2350)
+
+    local bg = b:CreateTexture(nil, "BACKGROUND")
+    bg:SetSize(24, 24)
+    bg:SetPoint("CENTER")
+    bg:SetTexture("Interface\\CHARACTERFRAME\\TempPortraitAlphaMask")
+    bg:SetVertexColor(0.04, 0.06, 0.10, 0.55)
 
     local tex = b:CreateTexture(nil, "OVERLAY")
     tex:SetAllPoints(b)
     b.icon = tex
+
+    local hl = b:CreateTexture(nil, "HIGHLIGHT")
+    hl:SetSize(28, 28)
+    hl:SetPoint("CENTER")
+    hl:SetTexture("Interface\\CHARACTERFRAME\\TempPortraitAlphaMask")
+    hl:SetVertexColor(0.95, 0.80, 0.30, 0.25)
+    hl:SetBlendMode("ADD")
 
     b:SetScript("OnEnter", function(self)
         if not self._dock then return end

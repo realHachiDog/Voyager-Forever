@@ -851,7 +851,7 @@ local function GetOrCreateLocalRow(index)
     row:SetBackdrop({
         bgFile   = "Interface\\Buttons\\WHITE8x8",
         edgeFile = "Interface\\Buttons\\WHITE8x8",
-        edgeSize = 1,
+        edgeSize = GetCrispEdgeSize(row),
     })
     row:SetBackdropColor(0.09, 0.12, 0.18, 0.85)
     row:SetBackdropBorderColor(0.20, 0.25, 0.35, 0.65)
@@ -2229,7 +2229,7 @@ local function CreateOnboardingFrame()
     f:SetBackdrop({
         bgFile   = "Interface\\Buttons\\WHITE8x8",
         edgeFile = "Interface\\Buttons\\WHITE8x8",
-        edgeSize = 1,
+        edgeSize = GetCrispEdgeSize(f),
     })
     f:SetBackdropColor(0.05, 0.07, 0.11, 0.98)
     f:SetBackdropBorderColor(0.85, 0.68, 0.25, 0.90)
@@ -2272,7 +2272,7 @@ local function CreateOnboardingFrame()
     local badge = CreateFrame("Frame", nil, f, "BackdropTemplate")
     badge:SetSize(118, 20)
     badge:SetPoint("RIGHT", hdr, "RIGHT", -34, 0)
-    badge:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8x8", edgeFile = "Interface\\Buttons\\WHITE8x8", edgeSize = 1 })
+    badge:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8x8", edgeFile = "Interface\\Buttons\\WHITE8x8", edgeSize = GetCrispEdgeSize(badge) })
     badge:SetBackdropColor(0.20, 0.16, 0.06, 0.95)
     badge:SetBackdropBorderColor(0.85, 0.68, 0.25, 0.80)
     local badgeTxt = badge:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
@@ -2293,7 +2293,7 @@ local function CreateOnboardingFrame()
     welcomeBox:SetPoint("TOPLEFT", f, "TOPLEFT", 18, -52)
     welcomeBox:SetPoint("TOPRIGHT", f, "TOPRIGHT", -18, -52)
     welcomeBox:SetHeight(100)
-    welcomeBox:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8x8", edgeFile = "Interface\\Buttons\\WHITE8x8", edgeSize = 1 })
+    welcomeBox:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8x8", edgeFile = "Interface\\Buttons\\WHITE8x8", edgeSize = GetCrispEdgeSize(welcomeBox) })
     welcomeBox:SetBackdropColor(0.08, 0.11, 0.17, 0.85)
     welcomeBox:SetBackdropBorderColor(0.24, 0.32, 0.45, 0.55)
 
@@ -2358,7 +2358,7 @@ local function CreateOnboardingFrame()
             local recPill = CreateFrame("Frame", nil, c, "BackdropTemplate")
             recPill:SetSize(96, 16)
             recPill:SetPoint("TOP", c, "TOP", 0, 7)
-            recPill:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8x8", edgeFile = "Interface\\Buttons\\WHITE8x8", edgeSize = 1 })
+            recPill:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8x8", edgeFile = "Interface\\Buttons\\WHITE8x8", edgeSize = GetCrispEdgeSize(recPill) })
             recPill:SetBackdropColor(0.24, 0.19, 0.05, 1.0)
             recPill:SetBackdropBorderColor(0.90, 0.72, 0.26, 1.0)
             local recTxt = recPill:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
@@ -2412,7 +2412,7 @@ local function CreateOnboardingFrame()
     local startBtn = CreateFrame("Button", nil, f, "BackdropTemplate")
     startBtn:SetSize(200, 30)
     startBtn:SetPoint("BOTTOM", f, "BOTTOM", 0, 12)
-    startBtn:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8x8", edgeFile = "Interface\\Buttons\\WHITE8x8", edgeSize = 1 })
+    startBtn:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8x8", edgeFile = "Interface\\Buttons\\WHITE8x8", edgeSize = GetCrispEdgeSize(startBtn) })
     startBtn:SetBackdropColor(0.22, 0.17, 0.05, 0.98)
     startBtn:SetBackdropBorderColor(0.92, 0.75, 0.28, 1.0)
     local startTxt = startBtn:CreateFontString(nil, "OVERLAY", "GameFontNormal")
