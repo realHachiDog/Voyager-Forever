@@ -1,4 +1,4 @@
-### Voyager: Forever — v1.0.2 (Upcoming)
+### Voyager: Forever — v1.0.2
 
 - **New — Favorites Tab (`★`), Floating Favorites HUD (Edit Mode) & WeakAuras API:**
   - Added a **Favorites (`★`)** tab (`Local | ★ | All`, `/vf fav`, and **`Shift-Click`** on the Minimap or World Map button) to pin any route direction account-wide.
@@ -8,10 +8,10 @@
   - **Departure Sound** (*Boat Docking Warning* default, plus *Alarm Clock 2*, *Alarm Clock 3*, *Map Ping*, *Dwarf / Gnome Bell*, or *Off*) with an adjustable **Alert Lead Time** slider (`0s–60s`, default `20s`) — plays only while waiting on a boat, zeppelin, or airship dock (excluded for Deeprun Tram and city hubs).
   - **Flight Landing Sound** (*Off* by default) — plays your chosen alert the moment your Flight Master taxi lands.
 - **New — Public Proximity Sync (`YELL`) Toggle:** Added a Danger Zone setting (with confirmation dialog) to disable public proximity `YELL` sync while keeping **Guild, Party/Raid, and Battle.net** sync active.
-- **UI Polish — Custom Modern Scrollbar, Crisp Icons & Animations:**
+- **UI Polish — Custom Modern Scrollbar, Crisp Icons, Larger Map Pins & Animations:**
   - Replaced the legacy Blizzard scrollbar in the Timetable Card with a sleek, custom 6px gold/slate scrollbar that auto-hides when not needed.
-  - Added crisp Phosphor vector icons across the UI (filled/outline stars, route carets, dropdown carets, close `×`, and a quick Settings sliders shortcut button in the Timetable Card header).
-  - Added `0.22s` GPU Fade-In/Fade-Out to `/vf settings`, pixel-snapped `1px` borders across all UI scales, automatic dropdown mutual exclusion, hover highlights on mode tabs, dynamic tab & Onboarding badge widths, 2-line wrapping on Settings labels, and clean Latin fallback names for RU/KR/CN/TW on Latin game clients.
+  - Added crisp Phosphor vector icons across the UI (filled/outline stars, route carets, dropdown carets, close `×`, and a quick Settings sliders shortcut button in the Timetable Card header) and enlarged World Map dock pins (`30×30`) with subtle dark backing and hover glow.
+  - Added `0.22s` GPU Fade-In/Fade-Out to `/vf settings`, pixel-snapped `1px` borders across all UI scales (Timetable Card, Settings, Onboarding), automatic dropdown mutual exclusion, hover highlights on mode tabs, dynamic tab & Onboarding badge widths, 2-line wrapping on Settings labels, and clean Latin fallback names for RU/KR/CN/TW on Latin game clients.
 - **Localization & Packaging Improvements:** Expanded OpenMap tooltip vehicle matching to all 11 supported languages, added language-independent capital city `uiMapID` matching (`HUB_MAP_MATCHES`), and added `## X-Wago-ID: aND92Y6o` for Wago.io / WowUp auto-updates.
 - **Code Quality (Ketho WoW API Audit):** Fixed `Card:ShowMode("local")` on login, `UnitFullName` realm capture, and `C_BattleNet.SendGameData` / Classic global fallbacks (`0` leaked globals, `0` deprecated APIs, `0` undefined-global warnings).
 

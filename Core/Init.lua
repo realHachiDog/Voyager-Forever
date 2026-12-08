@@ -5,7 +5,7 @@ _G.VoyagerForever = VF
 local legacyGetAddOnMetadata = rawget(_G, "GetAddOnMetadata")
 local tocVersion = (C_AddOns and C_AddOns.GetAddOnMetadata and C_AddOns.GetAddOnMetadata(ADDON_NAME, "Version"))
     or (legacyGetAddOnMetadata and legacyGetAddOnMetadata(ADDON_NAME, "Version"))
-VF.version = (tocVersion and tocVersion ~= "" and tocVersion) or "1.0.1"
+VF.version = (tocVersion and tocVersion ~= "" and tocVersion) or "1.0.2"
 VF.ADDON_NAME = ADDON_NAME
 VF.PREFIX = "VYF1"
 VF.ARROW_ICON = "|TInterface\\AddOns\\VoyagerForever\\Media\\caret_right.tga:10:10:0:-1:64:64:0:64:0:64:165:185:210|t"
