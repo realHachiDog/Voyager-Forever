@@ -853,7 +853,7 @@ local HUB_PIER_GROUPS = {
     {
         inst = 1, cx = 6500, cy = 800, radius = 500,
         piers = {
-            { num = "1", wx = 6406.2, wy = 823.1, serviceId = "boat-auberdine-menethil",  side = "a", label = "Menethil Harbor (-> Southshore)" },
+            { num = "1", wx = 6406.2, wy = 823.1, serviceId = "boat-auberdine-menethil",  side = "a", label = "Menethil Harbor (" .. VF.ARROW_ICON .. " Southshore)" },
             { num = "2", wx = 6548.3, wy = 942.2, serviceId = "boat-stormwind-auberdine", side = "b", label = "Stormwind Harbor" },
             { num = "3", wx = 6594.4, wy = 759.8, serviceId = "boat-auberdine-ruttheran", side = "a", label = "Rut'theran Village" },
         },
@@ -861,7 +861,7 @@ local HUB_PIER_GROUPS = {
     {
         inst = 0, cx = -3810, cy = -640, radius = 500,
         piers = {
-            { num = "1", wx = -3709.5, wy = -575.1, serviceId = "boat-menethil-southshore", side = "a", label = "Southshore (-> Auberdine)" },
+            { num = "1", wx = -3709.5, wy = -575.1, serviceId = "boat-menethil-southshore", side = "a", label = "Southshore (" .. VF.ARROW_ICON .. " Auberdine)" },
             { num = "2", wx = -3905.2, wy = -585.8, serviceId = "boat-menethil-theramore",  side = "a", label = "Theramore" },
         },
     },
@@ -906,7 +906,7 @@ local function RefreshHubBadgeTooltip()
     local p = hoveredHubPier
     GameTooltip:ClearLines()
     local kindLbl = (p.kind == "zeppelin") and L["KIND_ZEPPELIN"] or L["KIND_BOAT"]
-    GameTooltip:AddLine(string.format("|cffE5B842[%s]|r |cffFFFFFF%s -> %s|r", p.num, kindLbl, p.label))
+    GameTooltip:AddLine(string.format("|cffE5B842[%s]|r |cffFFFFFF%s %s %s|r", p.num, kindLbl, VF.ARROW_ICON, p.label))
     if VF.Transit and VF.Transit.GetNextArrival then
         local arrSec, depSec, isTimed = VF.Transit:GetNextArrival(p.serviceId, p.side)
         if isTimed and arrSec ~= nil then

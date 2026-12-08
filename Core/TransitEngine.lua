@@ -954,7 +954,7 @@ function Transit:CheckTramRide(ux, uy, uz)
             self.activeRideKind = "tram"
             if VF.TimerBar and VF.TimerBar.Update then
                 VF.TimerBar:Update({
-                    kind = "tram", title = VF.L["KIND_TRAM"] .. " -> " .. destName,
+                    kind = "tram", title = VF.L["KIND_TRAM"] .. " " .. VF.ARROW_ICON .. " " .. destName,
                     caption = VF:FormatTime(remSec), remainingSec = remSec, totalDuration = 74,
                     progress = progress, isRiding = true,
                 })
@@ -969,7 +969,7 @@ function Transit:CheckTramRide(ux, uy, uz)
         if VF.TimerBar and VF.TimerBar.Update and self.activeRideDestName then
             VF.TimerBar:Update({
                 kind = "tram",
-                title = VF.L["KIND_TRAM"] .. " -> " .. self.activeRideDestName,
+                title = VF.L["KIND_TRAM"] .. " " .. VF.ARROW_ICON .. " " .. self.activeRideDestName,
                 caption = VF.L["ARRIVING_NOW"],
                 progress = 1.0, isBoarding = true,
             })
@@ -1114,7 +1114,7 @@ function Transit:UpdateLoop()
                                         or (tr.kind == "airship" and VF.L["KIND_AIRSHIP"]) or VF.L["KIND_BOAT"]
                                     VF.TimerBar:Update({
                                         kind = tr.kind,
-                                        title = kindLabel .. " -> " .. destName,
+                                        title = kindLabel .. " " .. VF.ARROW_ICON .. " " .. destName,
                                         caption = isTimed and VF:FormatTime(arrSec or 0) or VF.L["STATUS_ONBOARD"],
                                         remainingSec = isTimed and (arrSec or 0) or rideTotal,
                                         totalDuration = math.max(rideTotal, isTimed and (arrSec or 0) or rideTotal),
@@ -1183,7 +1183,7 @@ function Transit:UpdateLoop()
                         or (kind == "airship" and VF.L["KIND_AIRSHIP"]) or VF.L["KIND_BOAT"]
                     VF.TimerBar:Update({
                         kind = kind,
-                        title = kindLabel .. " -> " .. dest,
+                        title = kindLabel .. " " .. VF.ARROW_ICON .. " " .. dest,
                         caption = VF.L["ARRIVING_NOW"],
                         progress = 1.0, isBoarding = true,
                     })
@@ -1357,11 +1357,15 @@ function Transit:UpdateLoop()
                             VF:Emit("BOARDING_STARTED", dock.serviceId, dock.side)
                         end
                         -- Departure warning sound: ONLY for boats, zeppelins, and airships (NOT Deeprun Tram),
-                        -- ONLY while standing on the pier/dock (not onboard, not in city), and 20s before departure.
-                        if dock.kind ~= "tram" and remSec > 0 and remSec <= 20 then
-                            if not lastDepartSoundSignal[bKey] or (GetTime() - lastDepartSoundSignal[bKey]) > 60 then
-                                lastDepartSoundSignal[bKey] = GetTime()
-                                if VF.PlayArrivalSound then VF:PlayArrivalSound() end
+                        -- ONLY while standing on the pier/dock (not onboard, not in city), at user-configured lead time (0..60s, default 20s).
+                        if dock.kind ~= "tram" then
+                            local leadSec = (VF.db and VF.db.settings and tonumber(VF.db.settings.departureSoundLeadSec)) or 20
+                            leadSec = math.max(0, math.min(60, math.floor(leadSec + 0.5)))
+                            if remSec <= math.max(1, leadSec) then
+                                if not lastDepartSoundSignal[bKey] or (GetTime() - lastDepartSoundSignal[bKey]) > 60 then
+                                    lastDepartSoundSignal[bKey] = GetTime()
+                                    if VF.PlayArrivalSound then VF:PlayArrivalSound() end
+                                end
                             end
                         end
                     end
@@ -1379,10 +1383,10 @@ function Transit:UpdateLoop()
                     end
 
                     local prefix = (dock.badgePrefix and dock.badgePrefix ~= "") and ("|cffE5B842" .. dock.badgePrefix .. "|r") or ""
-                    local nextLegTag = (dock.circuit and dock.nextLeg) and (" |cffA0AEC0(-> " .. dock.nextLeg .. ")|r") or ""
+                    local nextLegTag = (dock.circuit and dock.nextLeg) and (" |cffA0AEC0(" .. VF.ARROW_ICON .. " " .. dock.nextLeg .. ")|r") or ""
                     barItems[#barItems + 1] = {
                         kind = dock.kind,
-                        title = string.format("%s%s -> %s%s%s", prefix, kindName, dock.destinationName, trackLabel, nextLegTag),
+                        title = string.format("%s%s %s %s%s%s", prefix, kindName, VF.ARROW_ICON, dock.destinationName, trackLabel, nextLegTag),
                         caption = caption,
                         remainingSec = remSec,
                         totalDuration = totalDur,

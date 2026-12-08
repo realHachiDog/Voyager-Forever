@@ -16,6 +16,7 @@ function Database:Init()
     db.gossipSeen = db.gossipSeen or {}
     db.driftSamples = db.driftSamples or {}
     db.flightTimes = db.flightTimes or {}
+    db.favorites = db.favorites or {}
     db.settings = db.settings or {}
     local DEFAULTS = {
         showTimerBar          = true,
@@ -24,6 +25,7 @@ function Database:Init()
         showTramPlatformPill  = true,
         showFlightTimer       = true,
         showFlightTooltip     = true,
+        showFavoritesHUD      = false,
         showWorldMapPins      = true,
         showOpenMapTooltips   = true,
         showMinimapPierBadges = true,
@@ -36,6 +38,7 @@ function Database:Init()
         enablePublicYellSync  = true,
         enableExternalHarvest = true,
         arrivalSound          = "boat_dock",
+        departureSoundLeadSec = 20,
         flightLandingSound    = "off",
         language              = "AUTO",
         debug                 = false,

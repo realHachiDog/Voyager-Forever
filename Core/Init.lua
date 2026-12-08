@@ -8,6 +8,8 @@ local tocVersion = (C_AddOns and C_AddOns.GetAddOnMetadata and C_AddOns.GetAddOn
 VF.version = (tocVersion and tocVersion ~= "" and tocVersion) or "1.0.1"
 VF.ADDON_NAME = ADDON_NAME
 VF.PREFIX = "VYF1"
+VF.ARROW_ICON = "|TInterface\\AddOns\\VoyagerForever\\Media\\caret_right.tga:10:10:0:-1:64:64:0:64:0:64:165:185:210|t"
+VF.ARROW_ICON_GOLD = "|TInterface\\AddOns\\VoyagerForever\\Media\\caret_right.tga:10:10:0:-1:64:64:0:64:0:64:229:184:66|t"
 
 -- Built-in WoW SoundKitIDs for optional dock arrival alerts (0 external audio files)
 VF.ARRIVAL_SOUNDS = {
@@ -292,6 +294,10 @@ SlashCmdList["VOYAGERFOREVER"] = function(msg)
         if VF.TimetableCard and VF.TimetableCard.ShowMode then
             VF.TimetableCard:ShowMode("all")
         end
+    elseif cmd == "fav" or cmd == "favorites" or cmd == "favourites" then
+        if VF.TimetableCard and VF.TimetableCard.ShowMode then
+            VF.TimetableCard:ShowMode("fav")
+        end
     elseif cmd == "settings" or cmd == "config" or cmd == "options" then
         if VF.Settings and VF.Settings.Toggle then
             VF.Settings:Toggle()
@@ -370,7 +376,7 @@ SlashCmdList["VOYAGERFOREVER"] = function(msg)
             VF._testBarUntil = GetTime() + 25
             VF.TimerBar:Update({
                 kind = "boat",
-                title = VF.L["KIND_BOAT"] .. " -> Auberdine",
+                title = VF.L["KIND_BOAT"] .. " " .. VF.ARROW_ICON_GOLD .. " Auberdine",
                 caption = string.format(VF.L["ARRIVES_IN_FMT"], "2:15"),
                 remainingSec = 135,
                 totalDuration = 180,

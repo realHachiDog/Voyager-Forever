@@ -223,7 +223,7 @@ local function HookGameTooltip(api)
 
         isInjectingTooltip = true
         tt:AddLine(" ")
-        tt:AddLine(string.format("|cffE5B842Voyager: Forever|r — |cffffffff%s -> %s|r", fromName, toName))
+        tt:AddLine(string.format("|cffE5B842Voyager: Forever|r — |cffffffff%s %s %s|r", fromName, VF.ARROW_ICON, toName))
         tt:AddLine(BuildCountdownLine(tr, side))
         local countdownIdx = tt:NumLines()
         tt:Show()

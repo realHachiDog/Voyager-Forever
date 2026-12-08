@@ -9,6 +9,7 @@ local ALLOWED_EVENTS = {
     FT_TIMETABLE_UPDATED = true,
     FT_CALIBRATED        = true,
     FT_BOARDING_STARTED  = true,
+    FT_FAVORITES_UPDATED = true,
 }
 
 local callbacks = {}
@@ -34,6 +35,7 @@ end
 VF:On("TIMETABLE_UPDATED", function(routeId) FireExternal("FT_TIMETABLE_UPDATED", routeId) end)
 VF:On("CALIBRATED",        function(routeId) FireExternal("FT_CALIBRATED", routeId) end)
 VF:On("BOARDING_STARTED",  function(serviceId, side) FireExternal("FT_BOARDING_STARTED", serviceId, side) end)
+VF:On("FAVORITES_UPDATED", function(favKey, isFav) FireExternal("FT_FAVORITES_UPDATED", favKey, isFav) end)
 
 local API = {}
 
@@ -116,6 +118,53 @@ end
 function API:GetCaption(serviceId, side)
     if not (VF.Transit and VF.Transit.GetCaption) then return "" end
     return VF.Transit:GetCaption(serviceId, side or "a")
+end
+
+function API:IsFavorite(serviceId, side)
+    if type(serviceId) ~= "string" then return false end
+    local key = serviceId .. ":" .. (side or "a")
+    return (VF.db and VF.db.favorites and VF.db.favorites[key] == true) and true or false
+end
+
+function API:GetFavorites()
+    local out = {}
+    local favs = VF.db and VF.db.favorites
+    local list = VF.Data and VF.Data.Transports
+    if not favs or not list then return out end
+    for i = 1, #list do
+        local tr = list[i]
+        local dirs = { { side = "a", from = tr.a and tr.a[1] or "", to = tr.b and tr.b[1] or "" } }
+        if not tr.oneWay and tr.b then
+            dirs[2] = { side = "b", from = tr.b[1] or "", to = tr.a and tr.a[1] or "" }
+        end
+        for _, d in ipairs(dirs) do
+            local key = tr.id .. ":" .. d.side
+            if favs[key] == true then
+                local arrSec, depSec, isTimed, tier, bestRouteId, ageSec
+                if VF.Transit and VF.Transit.GetNextArrival then
+                    arrSec, depSec, isTimed, tier, bestRouteId, ageSec = VF.Transit:GetNextArrival(tr.id, d.side)
+                end
+                local caption = (VF.Transit and VF.Transit.GetCaption) and VF.Transit:GetCaption(tr.id, d.side) or ""
+                out[#out + 1] = {
+                    key         = key,
+                    serviceId   = tr.id,
+                    side        = d.side,
+                    kind        = tr.kind,
+                    from        = d.from,
+                    to          = d.to,
+                    isTimed     = isTimed and true or false,
+                    isBoarding  = (isTimed and arrSec == 0) and true or false,
+                    arrSec      = arrSec,
+                    depSec      = depSec,
+                    trustTier   = tier,
+                    bestRouteId = bestRouteId,
+                    ageSec      = ageSec,
+                    caption     = caption,
+                }
+            end
+        end
+    end
+    return out
 end
 
 function API:RegisterCallback(event, fn)

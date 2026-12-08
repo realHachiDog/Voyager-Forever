@@ -20,7 +20,7 @@ local function UpdatePinTooltip(pin)
     local d = pin._dock
     local L = VF.L
     GameTooltip:ClearLines()
-    GameTooltip:AddLine("|cffE5B842" .. (d.from or "") .. " -> " .. (d.to or "") .. "|r")
+    GameTooltip:AddLine("|cffE5B842" .. (d.from or "") .. " " .. VF.ARROW_ICON_GOLD .. " " .. (d.to or "") .. "|r")
 
     local arrSec, depSec, isTimed, _, _, ageSec = VF.Transit:GetNextArrival(d.serviceId, d.side)
     if isTimed and arrSec ~= nil then
@@ -238,6 +238,10 @@ local function EnsureWorldMapButton()
             return
         end
         if not VF.TimetableCard then return end
+        if IsShiftKeyDown and IsShiftKeyDown() then
+            VF.TimetableCard:Toggle("fav")
+            return
+        end
         if btn == "RightButton" then
             VF.TimetableCard:Toggle("all")
         else
@@ -251,6 +255,7 @@ local function EnsureWorldMapButton()
         GameTooltip:AddLine("|cffE5B842Voyager:|r |cff66CCFF" .. L["TIMETABLE_TITLE"] .. "|r")
         GameTooltip:AddLine("|cff38D975" .. L["BTN_CLICK_LOCAL"] .. "|r")
         GameTooltip:AddLine("|cff66CCFF" .. L["BTN_CLICK_ALL"] .. "|r")
+        GameTooltip:AddLine("|cffF6AD55" .. (L["BTN_SHIFT_FAV"] or "Shift-Click: Favorites") .. "|r")
         GameTooltip:AddLine("|cffE5B842" .. L["BTN_CTRL_SETTINGS"] .. "|r")
         GameTooltip:Show()
     end)

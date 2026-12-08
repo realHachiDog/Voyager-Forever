@@ -223,7 +223,7 @@ local function UpdateActiveFlight()
         local elapsed = now - activeFlight.startTime
         local dur = activeFlight.duration
         local shortDest = string.match(activeFlight.to or "", "^([^,]+)") or activeFlight.to or VF.L["DESTINATION_DEFAULT"]
-        local title = VF.L["KIND_FLIGHT"] .. " -> " .. shortDest
+        local title = VF.L["KIND_FLIGHT"] .. " " .. VF.ARROW_ICON .. " " .. shortDest
         local caption, remSec, progress
         if dur and dur > 0 then
             remSec = math.max(0, math.floor((dur - elapsed) + 0.5))

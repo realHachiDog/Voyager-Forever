@@ -47,6 +47,55 @@ local function FormatAgeBadge(ageSec, isStale)
     end
 end
 
+local STAR_OUTLINE_TEX = "Interface\\AddOns\\VoyagerForever\\Media\\star_outline.tga"
+local STAR_FILLED_TEX  = "Interface\\AddOns\\VoyagerForever\\Media\\star_filled.tga"
+local CARET_DOWN_TEX   = "Interface\\AddOns\\VoyagerForever\\Media\\caret_down.tga"
+local CLOSE_X_TEX      = "Interface\\AddOns\\VoyagerForever\\Media\\close_x.tga"
+local SLIDERS_TEX      = "Interface\\AddOns\\VoyagerForever\\Media\\sliders.tga"
+
+local function ApplyCloseButtonIcon(btn, size)
+    local ico = btn:CreateTexture(nil, "OVERLAY")
+    ico:SetSize(size or 12, size or 12)
+    ico:SetPoint("CENTER")
+    ico:SetTexture(CLOSE_X_TEX)
+    ico:SetVertexColor(0.68, 0.74, 0.82, 0.90)
+    btn:SetScript("OnEnter", function() ico:SetVertexColor(0.98, 0.42, 0.42, 1.0) end)
+    btn:SetScript("OnLeave", function() ico:SetVertexColor(0.68, 0.74, 0.82, 0.90) end)
+    return ico
+end
+
+-- Exact 1-physical-pixel border size so 1px Backdrop edges NEVER disappear on non-1.0 UI scales!
+local function GetCrispEdgeSize(frame)
+    local sc = (frame and frame.GetEffectiveScale and frame:GetEffectiveScale()) or (UIParent and UIParent:GetEffectiveScale()) or 1
+    if GetPhysicalScreenSize then
+        local _, sh = GetPhysicalScreenSize()
+        if sh and sh > 0 and sc > 0 then
+            local px = 768 / (sh * sc)
+            return math.max(1, math.ceil(px * 100) / 100)
+        end
+    end
+    return 1
+end
+
+local function IsRouteFavorite(favKey)
+    return (VF.db and VF.db.favorites and VF.db.favorites[favKey] == true) and true or false
+end
+
+local function ToggleRouteFavorite(favKey)
+    if not VF.db then return false end
+    VF.db.favorites = VF.db.favorites or {}
+    local nowFav
+    if VF.db.favorites[favKey] then
+        VF.db.favorites[favKey] = nil
+        nowFav = false
+    else
+        VF.db.favorites[favKey] = true
+        nowFav = true
+    end
+    VF:Emit("FAVORITES_UPDATED", favKey, nowFav)
+    return nowFav
+end
+
 local function ResizeModeTab(b)
     if not b or not b.txt then return end
     local w = math.max(52, math.ceil((b.txt:GetStringWidth() or 36) + 16))
@@ -60,19 +109,37 @@ local function UpdateModeButtons()
     cardFrame.btnAll.txt:SetText(L["TAB_ALL"])
     ResizeModeTab(cardFrame.btnLocal)
     ResizeModeTab(cardFrame.btnAll)
+
+    local function SetTabActive(btn, active, isIconTab)
+        if active then
+            btn:SetBackdropBorderColor(0.85, 0.68, 0.25, 0.95)
+            if isIconTab and btn.ico then
+                btn.ico:SetTexture(STAR_FILLED_TEX)
+                btn.ico:SetVertexColor(0.98, 0.82, 0.28, 1.0)
+            elseif btn.txt then
+                btn.txt:SetTextColor(1, 0.88, 0.45)
+            end
+        else
+            btn:SetBackdropBorderColor(0.28, 0.33, 0.42, 0.7)
+            if isIconTab and btn.ico then
+                btn.ico:SetTexture(STAR_OUTLINE_TEX)
+                btn.ico:SetVertexColor(0.65, 0.70, 0.78, 0.90)
+            elseif btn.txt then
+                btn.txt:SetTextColor(0.65, 0.70, 0.78)
+            end
+        end
+    end
+
     if currentMode == "all" then
         cardFrame.titleFS:SetText("|cffE5B842Voyager:|r |cff66CCFF" .. L["TIMETABLE_ALL_TITLE"] .. "|r")
-        cardFrame.btnLocal:SetBackdropBorderColor(0.28, 0.33, 0.42, 0.7)
-        cardFrame.btnLocal.txt:SetTextColor(0.65, 0.70, 0.78)
-        cardFrame.btnAll:SetBackdropBorderColor(0.85, 0.68, 0.25, 0.95)
-        cardFrame.btnAll.txt:SetTextColor(1, 0.88, 0.45)
+    elseif currentMode == "fav" then
+        cardFrame.titleFS:SetText("|cffE5B842Voyager:|r |cff66CCFF" .. (L["TIMETABLE_FAV_TITLE"] or "Favorites") .. "|r")
     else
         cardFrame.titleFS:SetText("|cffE5B842Voyager:|r |cff66CCFF" .. L["TIMETABLE_TITLE"] .. "|r")
-        cardFrame.btnLocal:SetBackdropBorderColor(0.85, 0.68, 0.25, 0.95)
-        cardFrame.btnLocal.txt:SetTextColor(1, 0.88, 0.45)
-        cardFrame.btnAll:SetBackdropBorderColor(0.28, 0.33, 0.42, 0.7)
-        cardFrame.btnAll.txt:SetTextColor(0.65, 0.70, 0.78)
     end
+    SetTabActive(cardFrame.btnLocal, currentMode == "local", false)
+    if cardFrame.btnFav then SetTabActive(cardFrame.btnFav, currentMode == "fav", true) end
+    SetTabActive(cardFrame.btnAll, currentMode == "all", false)
 end
 
 local function CreateModeTab(parent, label, onClick)
@@ -81,10 +148,14 @@ local function CreateModeTab(parent, label, onClick)
     b:SetBackdrop({
         bgFile   = "Interface\\Buttons\\WHITE8x8",
         edgeFile = "Interface\\Buttons\\WHITE8x8",
-        edgeSize = 1,
+        edgeSize = GetCrispEdgeSize(b),
     })
     b:SetBackdropColor(0.08, 0.10, 0.16, 0.92)
     b:SetBackdropBorderColor(0.28, 0.33, 0.42, 0.7)
+    local hl = b:CreateTexture(nil, "HIGHLIGHT")
+    hl:SetPoint("TOPLEFT", 1, -1)
+    hl:SetPoint("BOTTOMRIGHT", -1, 1)
+    hl:SetColorTexture(0.85, 0.68, 0.25, 0.18)
     b.txt = b:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     b.txt:SetPoint("CENTER")
     b.txt:SetText(label)
@@ -106,7 +177,7 @@ local function CreateCardFrame()
     f:SetBackdrop({
         bgFile   = "Interface\\Buttons\\WHITE8x8",
         edgeFile = "Interface\\Buttons\\WHITE8x8",
-        edgeSize = 1,
+        edgeSize = GetCrispEdgeSize(f),
     })
     f:SetBackdropColor(0.06, 0.08, 0.12, 0.94)
     f:SetBackdropBorderColor(0.85, 0.68, 0.25, 0.75)
@@ -157,16 +228,64 @@ local function CreateCardFrame()
     local closeBtn = CreateFrame("Button", nil, f)
     closeBtn:SetSize(22, 22)
     closeBtn:SetPoint("RIGHT", header, "RIGHT", -5, 0)
-    local closeTxt = closeBtn:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-    closeTxt:SetPoint("CENTER")
-    closeTxt:SetText("|cffA0AEC0x|r")
+    ApplyCloseButtonIcon(closeBtn, 12)
     closeBtn:SetScript("OnClick", function() Card:Hide() end)
 
+    local setBtn = CreateFrame("Button", nil, f)
+    setBtn:SetSize(22, 22)
+    setBtn:SetPoint("RIGHT", closeBtn, "LEFT", -2, 0)
+    local setIco = setBtn:CreateTexture(nil, "OVERLAY")
+    setIco:SetSize(13, 13)
+    setIco:SetPoint("CENTER")
+    setIco:SetTexture(SLIDERS_TEX)
+    setIco:SetVertexColor(0.68, 0.74, 0.82, 0.90)
+    setBtn:SetScript("OnClick", function()
+        if VF.Settings and VF.Settings.Toggle then VF.Settings:Toggle() end
+    end)
+    setBtn:SetScript("OnEnter", function(self)
+        setIco:SetVertexColor(0.98, 0.82, 0.28, 1.0)
+        GameTooltip:SetOwner(self, "ANCHOR_TOP")
+        GameTooltip:AddLine("|cffE5B842" .. (VF.L["SETTINGS_TITLE"] or "Voyager Settings") .. "|r")
+        GameTooltip:Show()
+    end)
+    setBtn:SetScript("OnLeave", function()
+        setIco:SetVertexColor(0.68, 0.74, 0.82, 0.90)
+        GameTooltip:Hide()
+    end)
+
     f.btnAll = CreateModeTab(f, VF.L["TAB_ALL"], function() Card:ShowMode("all") end)
-    f.btnAll:SetPoint("RIGHT", closeBtn, "LEFT", -6, 0)
+    f.btnAll:SetPoint("RIGHT", setBtn, "LEFT", -5, 0)
+
+    local favBtn = CreateFrame("Button", nil, f, "BackdropTemplate")
+    favBtn:SetSize(24, 18)
+    favBtn:SetPoint("RIGHT", f.btnAll, "LEFT", -4, 0)
+    favBtn:SetBackdrop({
+        bgFile   = "Interface\\Buttons\\WHITE8x8",
+        edgeFile = "Interface\\Buttons\\WHITE8x8",
+        edgeSize = GetCrispEdgeSize(favBtn),
+    })
+    favBtn:SetBackdropColor(0.08, 0.10, 0.16, 0.92)
+    favBtn:SetBackdropBorderColor(0.28, 0.33, 0.42, 0.7)
+    local favHl = favBtn:CreateTexture(nil, "HIGHLIGHT")
+    favHl:SetPoint("TOPLEFT", 1, -1)
+    favHl:SetPoint("BOTTOMRIGHT", -1, 1)
+    favHl:SetColorTexture(0.85, 0.68, 0.25, 0.18)
+    favBtn.ico = favBtn:CreateTexture(nil, "OVERLAY")
+    favBtn.ico:SetSize(12, 12)
+    favBtn.ico:SetPoint("CENTER")
+    favBtn.ico:SetTexture(STAR_OUTLINE_TEX)
+    favBtn.ico:SetVertexColor(0.65, 0.70, 0.78, 0.90)
+    favBtn:SetScript("OnClick", function() Card:ShowMode("fav") end)
+    favBtn:SetScript("OnEnter", function(self)
+        GameTooltip:SetOwner(self, "ANCHOR_TOP")
+        GameTooltip:AddLine("|cffE5B842" .. (VF.L["TAB_FAV"] or "Favorites") .. "|r")
+        GameTooltip:Show()
+    end)
+    favBtn:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    f.btnFav = favBtn
 
     f.btnLocal = CreateModeTab(f, VF.L["TAB_LOCAL"], function() Card:ShowMode("local") end)
-    f.btnLocal:SetPoint("RIGHT", f.btnAll, "LEFT", -4, 0)
+    f.btnLocal:SetPoint("RIGHT", f.btnFav, "LEFT", -4, 0)
 
     f.emptyText = f:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
     f.emptyText:SetPoint("CENTER", f, "CENTER", 0, -4)
@@ -174,13 +293,107 @@ local function CreateCardFrame()
     f.emptyText:SetTextColor(0.65, 0.70, 0.78)
     f.emptyText:SetText(VF.L["TIMETABLE_EMPTY"])
 
-    -- ScrollFrame for "All" mode
-    local sf = CreateFrame("ScrollFrame", nil, f, "UIPanelScrollFrameTemplate")
+    -- Modern custom ScrollFrame for "All" & "Favorites" modes (sleek 6px gold/slate scrollbar)
+    local sf = CreateFrame("ScrollFrame", nil, f)
     sf:SetPoint("TOPLEFT", f, "TOPLEFT", 8, -36)
-    sf:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -28, 22)
+    sf:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -16, 22)
+    sf:EnableMouseWheel(true)
     local content = CreateFrame("Frame", nil, sf)
-    content:SetSize(ALL_WIDTH - 36, 400)
+    content:SetSize(ALL_WIDTH - 26, 400)
     sf:SetScrollChild(content)
+
+    local sbTrack = CreateFrame("Frame", nil, sf)
+    sbTrack:SetWidth(6)
+    sbTrack:SetPoint("TOPLEFT", sf, "TOPRIGHT", 3, 0)
+    sbTrack:SetPoint("BOTTOMLEFT", sf, "BOTTOMRIGHT", 3, 0)
+    local sbTrackBg = sbTrack:CreateTexture(nil, "BACKGROUND")
+    sbTrackBg:SetAllPoints()
+    sbTrackBg:SetColorTexture(0.09, 0.12, 0.19, 0.72)
+
+    local sbThumb = CreateFrame("Button", nil, sbTrack)
+    sbThumb:SetWidth(6)
+    sbThumb:SetHeight(40)
+    sbThumb:SetPoint("TOP", sbTrack, "TOP", 0, 0)
+    local sbThumbTex = sbThumb:CreateTexture(nil, "OVERLAY")
+    sbThumbTex:SetAllPoints()
+    sbThumbTex:SetColorTexture(0.50, 0.60, 0.75, 0.75)
+
+    local sbDragging = false
+    local sbDragStartY, sbDragStartScroll = 0, 0
+
+    local function UpdateModernScrollbar()
+        local viewH = sf:GetHeight() or 0
+        local contH = content:GetHeight() or 0
+        local maxScroll = math.max(0, contH - viewH)
+        if maxScroll <= 1 or viewH <= 10 then
+            sf:SetVerticalScroll(0)
+            sbTrack:Hide()
+            return
+        end
+        sbTrack:Show()
+        local cur = math.max(0, math.min(maxScroll, sf:GetVerticalScroll() or 0))
+        sf:SetVerticalScroll(cur)
+        local trackH = sbTrack:GetHeight() or viewH
+        local thumbH = math.max(26, math.min(trackH, math.floor((viewH / contH) * trackH + 0.5)))
+        sbThumb:SetHeight(thumbH)
+        local avail = math.max(1, trackH - thumbH)
+        local yOff = math.floor((cur / maxScroll) * avail + 0.5)
+        sbThumb:ClearAllPoints()
+        sbThumb:SetPoint("TOP", sbTrack, "TOP", 0, -yOff)
+    end
+
+    sf:SetScript("OnMouseWheel", function(_, delta)
+        local viewH = sf:GetHeight() or 0
+        local contH = content:GetHeight() or 0
+        local maxScroll = math.max(0, contH - viewH)
+        if maxScroll <= 1 then return end
+        local cur = sf:GetVerticalScroll() or 0
+        local nextVal = math.max(0, math.min(maxScroll, cur - delta * 36))
+        sf:SetVerticalScroll(nextVal)
+        UpdateModernScrollbar()
+    end)
+
+    sbThumb:SetScript("OnEnter", function()
+        sbThumbTex:SetColorTexture(0.90, 0.72, 0.25, 0.95)
+    end)
+    sbThumb:SetScript("OnLeave", function()
+        if not sbDragging then
+            sbThumbTex:SetColorTexture(0.50, 0.60, 0.75, 0.75)
+        end
+    end)
+    sbThumb:SetScript("OnMouseDown", function(self, btn)
+        if btn ~= "LeftButton" then return end
+        sbDragging = true
+        local _, cy = GetCursorPosition()
+        sbDragStartY = cy / (self:GetEffectiveScale() or 1)
+        sbDragStartScroll = sf:GetVerticalScroll() or 0
+        sbThumbTex:SetColorTexture(0.96, 0.78, 0.30, 1.0)
+        self:SetScript("OnUpdate", function()
+            if not sbDragging then return end
+            local viewH = sf:GetHeight() or 0
+            local contH = content:GetHeight() or 0
+            local maxScroll = math.max(0, contH - viewH)
+            local trackH = sbTrack:GetHeight() or viewH
+            local avail = math.max(1, trackH - (sbThumb:GetHeight() or 26))
+            local _, curY = GetCursorPosition()
+            local dy = sbDragStartY - (curY / (self:GetEffectiveScale() or 1))
+            local nextVal = math.max(0, math.min(maxScroll, sbDragStartScroll + (dy / avail) * maxScroll))
+            sf:SetVerticalScroll(nextVal)
+            UpdateModernScrollbar()
+        end)
+    end)
+    sbThumb:SetScript("OnMouseUp", function(self)
+        sbDragging = false
+        self:SetScript("OnUpdate", nil)
+        if not self:IsMouseOver() then
+            sbThumbTex:SetColorTexture(0.50, 0.60, 0.75, 0.75)
+        end
+    end)
+
+    sf:SetScript("OnSizeChanged", UpdateModernScrollbar)
+    sf:SetScript("OnShow", UpdateModernScrollbar)
+    sf._updateScrollbar = UpdateModernScrollbar
+
     sf:Hide()
     f.allScroll = sf
     f.allContent = content
@@ -675,7 +888,7 @@ end
 local function GetOrCreateAllEntry(index)
     if allEntries[index] then return allEntries[index] end
     local row = CreateFrame("Frame", nil, cardFrame.allContent, "BackdropTemplate")
-    row:SetSize(ALL_WIDTH - 40, ALL_ROW_H)
+    row:SetSize(ALL_WIDTH - 26, ALL_ROW_H)
     row:EnableMouse(true)
     row:SetScript("OnEnter", ShowRowAgeTooltip)
     row:SetScript("OnLeave", HideRowAgeTooltip)
@@ -684,6 +897,33 @@ local function GetOrCreateAllEntry(index)
     end)
     row.bg = row:CreateTexture(nil, "BACKGROUND")
     row.bg:SetAllPoints()
+
+    local starBtn = CreateFrame("Button", nil, row)
+    starBtn:SetSize(16, 16)
+    starBtn:SetPoint("LEFT", row, "LEFT", 4, 0)
+    starBtn.ico = starBtn:CreateTexture(nil, "OVERLAY")
+    starBtn.ico:SetSize(13, 13)
+    starBtn.ico:SetPoint("CENTER")
+    starBtn.ico:SetTexture(STAR_OUTLINE_TEX)
+    starBtn:SetScript("OnClick", function(self)
+        if not self._favKey then return end
+        ToggleRouteFavorite(self._favKey)
+        Card:Refresh()
+    end)
+    starBtn:SetScript("OnEnter", function(self)
+        if not self._favKey then return end
+        self.ico:SetVertexColor(1.0, 0.85, 0.30, 1.0)
+    end)
+    starBtn:SetScript("OnLeave", function(self)
+        if not self._favKey then return end
+        if IsRouteFavorite(self._favKey) then
+            self.ico:SetVertexColor(0.98, 0.80, 0.25, 1.0)
+        else
+            self.ico:SetVertexColor(0.55, 0.62, 0.72, 0.65)
+        end
+    end)
+    starBtn:Hide()
+    row.starBtn = starBtn
 
     row.leftFS = row:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
     row.leftFS:SetPoint("LEFT", row, "LEFT", 6, 0)
@@ -700,23 +940,32 @@ local function GetOrCreateAllEntry(index)
     return row
 end
 
-local function RefreshAllMode()
+local function RefreshAllMode(onlyFavorites)
     local L = VF.L
     for i = 1, #localRows do localRows[i]:Hide() end
-    cardFrame.emptyText:Hide()
-    cardFrame.allScroll:Show()
-    cardFrame:SetSize(ALL_WIDTH, 470)
 
     local transports = (VF.Data and VF.Data.Transports) or {}
     local idx = 0
     local y = 0
 
     for _, cat in ipairs(CATEGORIES) do
-        local matched = {}
+        local matchedDirs = {}
         for _, tr in ipairs(transports) do
-            if cat.match(tr) then matched[#matched + 1] = tr end
+            if cat.match(tr) then
+                local dirs = { { tr = tr, side = "a", from = tr.a and tr.a[1] or "", to = tr.b and tr.b[1] or "" } }
+                if not tr.oneWay and tr.b then
+                    dirs[2] = { tr = tr, side = "b", from = tr.b[1] or "", to = tr.a and tr.a[1] or "" }
+                end
+                for _, d in ipairs(dirs) do
+                    local favKey = tr.id .. ":" .. d.side
+                    if (not onlyFavorites) or IsRouteFavorite(favKey) then
+                        d.favKey = favKey
+                        matchedDirs[#matchedDirs + 1] = d
+                    end
+                end
+            end
         end
-        if #matched > 0 then
+        if #matchedDirs > 0 then
             -- Category header row
             idx = idx + 1
             local hdr = GetOrCreateAllEntry(idx)
@@ -724,63 +973,96 @@ local function RefreshAllMode()
             hdr:SetPoint("TOPLEFT", cardFrame.allContent, "TOPLEFT", 0, y)
             hdr:SetHeight(CAT_HDR_H)
             hdr.bg:SetColorTexture(0.11, 0.14, 0.22, 0.90)
+            hdr.starBtn._favKey = nil
+            hdr.starBtn:Hide()
+            hdr.leftFS:ClearAllPoints()
+            hdr.leftFS:SetPoint("LEFT", hdr, "LEFT", 6, 0)
+            hdr.leftFS:SetPoint("RIGHT", hdr, "RIGHT", -155, 0)
             hdr.leftFS:SetText(cat.color .. L[cat.labelKey] .. "|r")
             hdr.rightFS:SetText("")
             hdr._tipData = nil
             hdr:Show()
             y = y - CAT_HDR_H - 2
 
-            for _, tr in ipairs(matched) do
-                local dirs = { { side = "a", from = tr.a and tr.a[1] or "", to = tr.b and tr.b[1] or "" } }
-                if not tr.oneWay and tr.b then
-                    dirs[2] = { side = "b", from = tr.b[1] or "", to = tr.a and tr.a[1] or "" }
+            for _, d in ipairs(matchedDirs) do
+                local tr = d.tr
+                idx = idx + 1
+                local row = GetOrCreateAllEntry(idx)
+                row:ClearAllPoints()
+                row:SetPoint("TOPLEFT", cardFrame.allContent, "TOPLEFT", 0, y)
+                row:SetHeight(ALL_ROW_H)
+                row.bg:SetColorTexture(0.08, 0.10, 0.16, (idx % 2 == 0) and 0.72 or 0.45)
+
+                local isFav = IsRouteFavorite(d.favKey)
+                row.starBtn._favKey = d.favKey
+                if isFav then
+                    row.starBtn.ico:SetTexture(STAR_FILLED_TEX)
+                    row.starBtn.ico:SetVertexColor(0.98, 0.80, 0.25, 1.0)
+                else
+                    row.starBtn.ico:SetTexture(STAR_OUTLINE_TEX)
+                    row.starBtn.ico:SetVertexColor(0.55, 0.62, 0.72, 0.65)
                 end
-                for _, d in ipairs(dirs) do
-                    idx = idx + 1
-                    local row = GetOrCreateAllEntry(idx)
-                    row:ClearAllPoints()
-                    row:SetPoint("TOPLEFT", cardFrame.allContent, "TOPLEFT", 0, y)
-                    row:SetHeight(ALL_ROW_H)
-                    row.bg:SetColorTexture(0.08, 0.10, 0.16, (idx % 2 == 0) and 0.72 or 0.45)
+                row.starBtn:Show()
+                row.leftFS:ClearAllPoints()
+                row.leftFS:SetPoint("LEFT", row, "LEFT", 23, 0)
+                row.leftFS:SetPoint("RIGHT", row, "RIGHT", -155, 0)
 
-                    local isOnBoard = VF.Transit and (VF.Transit.activeRideServiceId == tr.id)
-                    local arrSec, depSec, isTimed, tier, bestRouteId, ageSec = VF.Transit:GetNextArrival(tr.id, d.side)
-                    row._tipData = {
-                        title   = string.format("%s -> %s", d.from, d.to),
-                        isTimed = isTimed,
-                        ageSec  = ageSec,
-                        tier    = tier,
-                    }
+                local isOnBoard = VF.Transit and (VF.Transit.activeRideServiceId == tr.id)
+                local arrSec, depSec, isTimed, tier, bestRouteId, ageSec = VF.Transit:GetNextArrival(tr.id, d.side)
+                row._tipData = {
+                    title   = string.format("%s %s %s", d.from, VF.ARROW_ICON_GOLD, d.to),
+                    isTimed = isTimed,
+                    ageSec  = ageSec,
+                    tier    = tier,
+                }
 
-                    local trackTag = ""
-                    if tr.kind == "tram" and isTimed and bestRouteId then
-                        local tLabel = (bestRouteId == "tram-176080") and L["TRACK_1_PAREN"] or L["TRACK_2_PAREN"]
-                        trackTag = " |cffE5B842" .. strtrim(tLabel) .. "|r"
-                    end
-                    row.leftFS:SetText(string.format("|cffE2E8F0%s|r |cff718096->|r |cffFFFFFF%s|r%s", d.from, d.to, trackTag))
+                local trackTag = ""
+                if tr.kind == "tram" and isTimed and bestRouteId then
+                    local tLabel = (bestRouteId == "tram-176080") and L["TRACK_1_PAREN"] or L["TRACK_2_PAREN"]
+                    trackTag = " |cffE5B842" .. strtrim(tLabel) .. "|r"
+                end
+                row.leftFS:SetText(string.format("|cffE2E8F0%s|r %s |cffFFFFFF%s|r%s", d.from, VF.ARROW_ICON, d.to, trackTag))
 
-                    if isOnBoard then
-                        row.rightFS:SetText("|cff66CCFF" .. L["STATUS_ONBOARD"] .. "|r")
-                    elseif isTimed and arrSec ~= nil then
-                        local ageTag = (ageSec and ageSec >= 2700) and (" |cffF6AD55(" .. math.floor(ageSec / 60) .. "m)|r") or ""
-                        if arrSec == 0 then
-                            row.rightFS:SetText("|cff38D975" .. string.format(L["DEPARTS_IN_FMT"], VF:FormatTime(depSec or 0)) .. "|r" .. ageTag)
-                        else
-                            row.rightFS:SetText("|cff66CCFF" .. string.format(L["ARRIVES_IN_FMT"], VF:FormatTime(arrSec)) .. "|r" .. ageTag)
-                        end
+                if isOnBoard then
+                    row.rightFS:SetText("|cff66CCFF" .. L["STATUS_ONBOARD"] .. "|r")
+                elseif isTimed and arrSec ~= nil then
+                    local ageTag = (ageSec and ageSec >= 2700) and (" |cffF6AD55(" .. math.floor(ageSec / 60) .. "m)|r") or ""
+                    if arrSec == 0 then
+                        row.rightFS:SetText("|cff38D975" .. string.format(L["DEPARTS_IN_FMT"], VF:FormatTime(depSec or 0)) .. "|r" .. ageTag)
                     else
-                        row.rightFS:SetText("|cff718096" .. L["NO_DATA"] .. "|r")
+                        row.rightFS:SetText("|cff66CCFF" .. string.format(L["ARRIVES_IN_FMT"], VF:FormatTime(arrSec)) .. "|r" .. ageTag)
                     end
-                    row:Show()
-                    y = y - ALL_ROW_H - 1
+                else
+                    row.rightFS:SetText("|cff718096" .. L["NO_DATA"] .. "|r")
                 end
+                row:Show()
+                y = y - ALL_ROW_H - 1
             end
             y = y - 6
         end
     end
 
     for i = idx + 1, #allEntries do allEntries[i]:Hide() end
+
+    if onlyFavorites and idx == 0 then
+        cardFrame.allScroll:Hide()
+        cardFrame.emptyText:SetText(L["TIMETABLE_FAV_EMPTY"] or "No favorite routes yet.\nOpen the All tab and click the star next to any route.")
+        cardFrame.emptyText:Show()
+        cardFrame:SetSize(ALL_WIDTH, 125)
+        return
+    end
+
+    cardFrame.emptyText:Hide()
+    cardFrame.allScroll:Show()
     cardFrame.allContent:SetHeight(math.max(100, -y + 8))
+    if onlyFavorites then
+        cardFrame:SetSize(ALL_WIDTH, math.min(470, math.max(140, 36 + (-y) + 28)))
+    else
+        cardFrame:SetSize(ALL_WIDTH, 470)
+    end
+    if cardFrame.allScroll and cardFrame.allScroll._updateScrollbar then
+        cardFrame.allScroll._updateScrollbar()
+    end
 end
 
 function Card:Refresh()
@@ -808,7 +1090,10 @@ function Card:Refresh()
     end
 
     if currentMode == "all" then
-        RefreshAllMode()
+        RefreshAllMode(false)
+        return
+    elseif currentMode == "fav" then
+        RefreshAllMode(true)
         return
     end
 
@@ -821,6 +1106,7 @@ function Card:Refresh()
     for i = 1, #localRows do localRows[i]:Hide() end
 
     if #list == 0 then
+        cardFrame.emptyText:SetText(L["TIMETABLE_EMPTY"])
         cardFrame.emptyText:Show()
         cardFrame:SetHeight(115)
         return
@@ -842,9 +1128,9 @@ function Card:Refresh()
             local tLabel = (item.bestRouteId == "tram-176080") and L["TRACK_1_PAREN"] or L["TRACK_2_PAREN"]
             trackTag = " |cffE5B842" .. strtrim(tLabel) .. "|r"
         end
-        row.routeTitle:SetText(string.format("|cffE5B842%s|r -> |cffFFFFFF%s|r%s", kindLabel, item.to or "", trackTag))
+        row.routeTitle:SetText(string.format("|cffE5B842%s|r %s |cffFFFFFF%s|r%s", kindLabel, VF.ARROW_ICON, item.to or "", trackTag))
         row._tipData = {
-            title   = string.format("%s -> %s", item.from or kindLabel, item.to or ""),
+            title   = string.format("%s %s %s", item.from or kindLabel, VF.ARROW_ICON_GOLD, item.to or ""),
             isTimed = item.isTimed,
             ageSec  = item.ageSec,
             tier    = item.trustTier or item.tier,
@@ -875,7 +1161,11 @@ function Card:Refresh()
 end
 
 function Card:ShowMode(mode)
-    currentMode = (mode == "all") and "all" or "local"
+    if mode == "all" or mode == "fav" then
+        currentMode = mode
+    else
+        currentMode = "local"
+    end
     local f = CreateCardFrame()
     local wasHiddenOrFading = (not f:IsShown()) or (f.fadeOutAnim and f.fadeOutAnim:IsPlaying())
     if f.fadeOutAnim and f.fadeOutAnim:IsPlaying() then
@@ -984,6 +1274,10 @@ local function CreateMinimapButton()
             if VF.Settings and VF.Settings.Toggle then VF.Settings:Toggle() end
             return
         end
+        if IsShiftKeyDown and IsShiftKeyDown() then
+            Card:Toggle("fav")
+            return
+        end
         if btn == "RightButton" then
             Card:Toggle("all")
         else
@@ -1011,6 +1305,7 @@ local function CreateMinimapButton()
         GameTooltip:AddLine("|cffE5B842Voyager:|r |cff66CCFFForever|r")
         GameTooltip:AddLine("|cff38D975" .. L["BTN_CLICK_LOCAL"] .. "|r")
         GameTooltip:AddLine("|cff66CCFF" .. L["BTN_CLICK_ALL"] .. "|r")
+        GameTooltip:AddLine("|cffF6AD55" .. (L["BTN_SHIFT_FAV"] or "Shift-Click: Favorites") .. "|r")
         GameTooltip:AddLine("|cffE5B842" .. L["BTN_CTRL_SETTINGS"] .. "|r")
         GameTooltip:AddLine("|cffA0AEC0" .. L["BTN_DRAG_HINT"] .. "|r")
         GameTooltip:Show()
@@ -1034,7 +1329,17 @@ local settingsFrame = nil
 local settingsChecks = {}
 local blizzSettingsChecks = {}
 local langDropdownButtons = {}
+local allDropdownMenus = {}
 
+local function CloseAllDropdownMenus(exceptMenu)
+    for _, m in ipairs(allDropdownMenus) do
+        if m and m ~= exceptMenu and m:IsShown() then
+            m:Hide()
+        end
+    end
+end
+
+local CLIENT_LOC = (GetLocale and GetLocale()) or "enUS"
 local LANGUAGE_OPTIONS = {
     { code = "AUTO", labelKey = "SET_LANG_AUTO" },
     { code = "enUS", label = "English" },
@@ -1044,10 +1349,10 @@ local LANGUAGE_OPTIONS = {
     { code = "esES", label = "Español" },
     { code = "itIT", label = "Italiano" },
     { code = "ptBR", label = "Português (BR)" },
-    { code = "ruRU", label = "Русский" },
-    { code = "koKR", label = "한국어" },
-    { code = "zhCN", label = "简体中文" },
-    { code = "zhTW", label = "繁體中文" },
+    { code = "ruRU", label = (CLIENT_LOC == "ruRU") and "Русский" or "Russian (RU)" },
+    { code = "koKR", label = (CLIENT_LOC == "koKR") and "한국어" or "Korean (KR)" },
+    { code = "zhCN", label = (CLIENT_LOC == "zhCN") and "简体中文" or "Chinese (Simplified)" },
+    { code = "zhTW", label = (CLIENT_LOC == "zhTW") and "繁體中文" or "Chinese (Traditional)" },
 }
 
 local function GetLanguageDisplayLabel(code)
@@ -1074,6 +1379,8 @@ local SETTING_SECTIONS = {
             { key = "showFlightTimer",      labelKey = "SET_FLIGHT_TIMER",   tipKey = "SET_FLIGHT_TIMER_TIP",   default = true,
               onChange = function(v) if not v and VF.TimerBar and UnitOnTaxi and UnitOnTaxi("player") then VF.TimerBar:Hide() end end },
             { key = "showFlightTooltip",    labelKey = "SET_FLIGHT_TOOLTIP", tipKey = "SET_FLIGHT_TOOLTIP_TIP", default = true },
+            { key = "showFavoritesHUD",     labelKey = "SET_FAV_HUD",        tipKey = "SET_FAV_HUD_TIP",        default = false,
+              onChange = function() if VF.FavoritesHUD and VF.FavoritesHUD.Refresh then VF.FavoritesHUD:Refresh() end end },
         },
     },
     {
@@ -1125,6 +1432,7 @@ local function GetSettingValue(def)
 end
 
 local soundDropdownButtons = {}
+local leadTimeSliders = {}
 
 local function GetArrivalSoundDisplayLabel(key)
     local L = VF.L
@@ -1163,6 +1471,16 @@ local function SyncAllSettingCheckboxes()
             btn.valText:SetText(GetArrivalSoundDisplayLabel(cur))
         end
     end
+    local leadSec = (VF.db and VF.db.settings and tonumber(VF.db.settings.departureSoundLeadSec)) or 20
+    leadSec = math.max(0, math.min(60, math.floor(leadSec + 0.5)))
+    for _, sl in ipairs(leadTimeSliders) do
+        if sl and sl.SetValue then
+            sl._syncing = true
+            sl:SetValue(leadSec)
+            sl._syncing = false
+            if sl.valFS then sl.valFS:SetText(leadSec .. "s") end
+        end
+    end
 end
 
 local function CreateLanguageDropdown(parent, width)
@@ -1172,7 +1490,7 @@ local function CreateLanguageDropdown(parent, width)
     btn:SetBackdrop({
         bgFile   = "Interface\\Buttons\\WHITE8x8",
         edgeFile = "Interface\\Buttons\\WHITE8x8",
-        edgeSize = 1,
+        edgeSize = GetCrispEdgeSize(btn),
     })
     btn:SetBackdropColor(0.09, 0.12, 0.19, 0.96)
     btn:SetBackdropBorderColor(0.45, 0.52, 0.65, 0.85)
@@ -1185,9 +1503,11 @@ local function CreateLanguageDropdown(parent, width)
     valText:SetText(GetLanguageDisplayLabel((VF.GetLocale and VF:GetLocale()) or "AUTO"))
     btn.valText = valText
 
-    local arrow = btn:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    local arrow = btn:CreateTexture(nil, "OVERLAY")
+    arrow:SetSize(11, 11)
     arrow:SetPoint("RIGHT", btn, "RIGHT", -6, 0)
-    arrow:SetText("|cffE5B842v|r")
+    arrow:SetTexture(CARET_DOWN_TEX)
+    arrow:SetVertexColor(0.90, 0.72, 0.25, 0.95)
 
     local menu = CreateFrame("Frame", nil, btn, "BackdropTemplate")
     menu:SetPoint("TOPLEFT", btn, "BOTTOMLEFT", 0, -2)
@@ -1196,7 +1516,7 @@ local function CreateLanguageDropdown(parent, width)
     menu:SetBackdrop({
         bgFile   = "Interface\\Buttons\\WHITE8x8",
         edgeFile = "Interface\\Buttons\\WHITE8x8",
-        edgeSize = 1,
+        edgeSize = GetCrispEdgeSize(menu),
     })
     menu:SetBackdropColor(0.06, 0.08, 0.13, 0.98)
     menu:SetBackdropBorderColor(0.85, 0.68, 0.25, 0.85)
@@ -1237,8 +1557,14 @@ local function CreateLanguageDropdown(parent, width)
         end)
     end
 
+    allDropdownMenus[#allDropdownMenus + 1] = menu
     btn:SetScript("OnClick", function()
-        if menu:IsShown() then menu:Hide() else menu:Show() end
+        if menu:IsShown() then
+            menu:Hide()
+        else
+            CloseAllDropdownMenus(menu)
+            menu:Show()
+        end
     end)
     parent:HookScript("OnHide", function() menu:Hide() end)
 
@@ -1256,7 +1582,7 @@ local function CreateSoundDropdown(parent, width, settingKey, defaultKey, titleK
     btn:SetBackdrop({
         bgFile   = "Interface\\Buttons\\WHITE8x8",
         edgeFile = "Interface\\Buttons\\WHITE8x8",
-        edgeSize = 1,
+        edgeSize = GetCrispEdgeSize(btn),
     })
     btn:SetBackdropColor(0.09, 0.12, 0.19, 0.96)
     btn:SetBackdropBorderColor(0.45, 0.52, 0.65, 0.85)
@@ -1271,9 +1597,11 @@ local function CreateSoundDropdown(parent, width, settingKey, defaultKey, titleK
     valText:SetText(GetArrivalSoundDisplayLabel(curSnd))
     btn.valText = valText
 
-    local arrow = btn:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    local arrow = btn:CreateTexture(nil, "OVERLAY")
+    arrow:SetSize(11, 11)
     arrow:SetPoint("RIGHT", btn, "RIGHT", -6, 0)
-    arrow:SetText("|cffE5B842v|r")
+    arrow:SetTexture(CARET_DOWN_TEX)
+    arrow:SetVertexColor(0.90, 0.72, 0.25, 0.95)
 
     local menu = CreateFrame("Frame", nil, btn, "BackdropTemplate")
     menu:SetPoint("TOPLEFT", btn, "BOTTOMLEFT", 0, -2)
@@ -1282,7 +1610,7 @@ local function CreateSoundDropdown(parent, width, settingKey, defaultKey, titleK
     menu:SetBackdrop({
         bgFile   = "Interface\\Buttons\\WHITE8x8",
         edgeFile = "Interface\\Buttons\\WHITE8x8",
-        edgeSize = 1,
+        edgeSize = GetCrispEdgeSize(menu),
     })
     menu:SetBackdropColor(0.06, 0.08, 0.13, 0.98)
     menu:SetBackdropBorderColor(0.85, 0.68, 0.25, 0.85)
@@ -1310,8 +1638,14 @@ local function CreateSoundDropdown(parent, width, settingKey, defaultKey, titleK
         end)
     end
 
+    allDropdownMenus[#allDropdownMenus + 1] = menu
     btn:SetScript("OnClick", function()
-        if menu:IsShown() then menu:Hide() else menu:Show() end
+        if menu:IsShown() then
+            menu:Hide()
+        else
+            CloseAllDropdownMenus(menu)
+            menu:Show()
+        end
     end)
     btn:SetScript("OnEnter", function(self)
         GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
@@ -1324,6 +1658,65 @@ local function CreateSoundDropdown(parent, width, settingKey, defaultKey, titleK
 
     soundDropdownButtons[#soundDropdownButtons + 1] = btn
     return btn
+end
+
+local function CreateDepartureLeadSlider(parent, width)
+    local L = VF.L
+    local wrap = CreateFrame("Frame", nil, parent)
+    wrap:SetSize((width or 120) + 34, 24)
+
+    local sl = CreateFrame("Slider", nil, wrap, "BackdropTemplate")
+    sl:SetOrientation("HORIZONTAL")
+    sl:SetSize(width or 120, 12)
+    sl:SetPoint("LEFT", wrap, "LEFT", 0, 0)
+    sl:SetMinMaxValues(0, 60)
+    sl:SetValueStep(1)
+    if sl.SetObeyStepOnDrag then sl:SetObeyStepOnDrag(true) end
+    sl:SetBackdrop({
+        bgFile   = "Interface\\Buttons\\WHITE8x8",
+        edgeFile = "Interface\\Buttons\\WHITE8x8",
+        edgeSize = GetCrispEdgeSize(sl),
+    })
+    sl:SetBackdropColor(0.09, 0.12, 0.19, 0.96)
+    sl:SetBackdropBorderColor(0.45, 0.52, 0.65, 0.85)
+
+    local thumb = sl:CreateTexture(nil, "OVERLAY")
+    thumb:SetSize(10, 16)
+    thumb:SetColorTexture(0.90, 0.72, 0.25, 0.95)
+    sl:SetThumbTexture(thumb)
+
+    local valFS = wrap:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    valFS:SetPoint("LEFT", sl, "RIGHT", 6, 0)
+    valFS:SetWidth(28)
+    valFS:SetJustifyH("LEFT")
+    sl.valFS = valFS
+
+    local cur = (VF.db and VF.db.settings and tonumber(VF.db.settings.departureSoundLeadSec)) or 20
+    cur = math.max(0, math.min(60, math.floor(cur + 0.5)))
+    sl._syncing = true
+    sl:SetValue(cur)
+    sl._syncing = false
+    valFS:SetText(cur .. "s")
+
+    sl:SetScript("OnValueChanged", function(self, val)
+        local v = math.max(0, math.min(60, math.floor((val or 20) + 0.5)))
+        if self.valFS then self.valFS:SetText(v .. "s") end
+        if self._syncing then return end
+        if VF.db and VF.db.settings then
+            VF.db.settings.departureSoundLeadSec = v
+        end
+        SyncAllSettingCheckboxes()
+    end)
+    sl:SetScript("OnEnter", function(self)
+        GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+        GameTooltip:AddLine("|cffE5B842" .. (L["SET_DEPART_LEAD"] or "Alert Lead Time") .. "|r")
+        GameTooltip:AddLine(L["SET_DEPART_LEAD_TIP"] or "Seconds before departure when the warning sound plays (0s-60s, default 20s).", 0.85, 0.90, 0.95, true)
+        GameTooltip:Show()
+    end)
+    sl:SetScript("OnLeave", function() GameTooltip:Hide() end)
+
+    leadTimeSliders[#leadTimeSliders + 1] = sl
+    return wrap
 end
 
 local function ApplySettingToggle(def, checked, bypassConfirm)
@@ -1354,9 +1747,10 @@ local function ApplySettingToggle(def, checked, bypassConfirm)
 end
 
 local function ResetAllPositions()
-    if VF.db then VF.db.cardPos = nil; VF.db.barPos = nil; VF.db.minimapAngle = 210 end
+    if VF.db then VF.db.cardPos = nil; VF.db.barPos = nil; VF.db.favHudPos = nil; VF.db.minimapAngle = 210 end
     Card:ResetPosition()
     if VF.TimerBar and VF.TimerBar.ResetPosition then VF.TimerBar:ResetPosition() end
+    if VF.FavoritesHUD and VF.FavoritesHUD.ResetPosition then VF.FavoritesHUD:ResetPosition() end
     UpdateMinimapBtnPos()
     VF:Print(VF.L["CMD_RESET_DONE"])
 end
@@ -1388,14 +1782,14 @@ local function PopulateCategorizedSettings(parent, checkMap, startY, col1X, col2
         -- Danger Zone subtle crimson backdrop card
         local secStartY = y
         if sec.isDangerZone then
-            local dzH = 26 + (#sec.items * rowH) + (sec.warnKey and 26 or 6)
+            local dzH = 26 + (#sec.items * rowH) + (sec.warnKey and 40 or 8)
             local dzBg = CreateFrame("Frame", nil, parent, "BackdropTemplate")
             dzBg:SetPoint("TOPLEFT", parent, "TOPLEFT", x - 6, secStartY + 4)
             dzBg:SetSize(colW + 12, dzH)
             dzBg:SetBackdrop({
                 bgFile   = "Interface\\Buttons\\WHITE8x8",
                 edgeFile = "Interface\\Buttons\\WHITE8x8",
-                edgeSize = 1,
+                edgeSize = GetCrispEdgeSize(dzBg),
             })
             dzBg:SetBackdropColor(0.22, 0.06, 0.06, 0.35)
             dzBg:SetBackdropBorderColor(0.85, 0.25, 0.25, 0.55)
@@ -1474,7 +1868,7 @@ local function CreateSettingsFrame()
     if settingsFrame then return settingsFrame end
     local L = VF.L
     local f = CreateFrame("Frame", "VoyagerForeverSettingsFrame", UIParent, "BackdropTemplate")
-    f:SetSize(610, 512)
+    f:SetSize(630, 562)
     f:SetPoint("CENTER", UIParent, "CENTER", 0, 40)
     f:SetFrameStrata("DIALOG")
     f:SetClampedToScreen(true)
@@ -1484,7 +1878,7 @@ local function CreateSettingsFrame()
     f:SetBackdrop({
         bgFile   = "Interface\\Buttons\\WHITE8x8",
         edgeFile = "Interface\\Buttons\\WHITE8x8",
-        edgeSize = 1,
+        edgeSize = GetCrispEdgeSize(f),
     })
     f:SetBackdropColor(0.06, 0.08, 0.12, 0.97)
     f:SetBackdropBorderColor(0.85, 0.68, 0.25, 0.85)
@@ -1504,10 +1898,8 @@ local function CreateSettingsFrame()
     local closeBtn = CreateFrame("Button", nil, f)
     closeBtn:SetSize(22, 22)
     closeBtn:SetPoint("RIGHT", hdr, "RIGHT", -6, 0)
-    local closeTxt = closeBtn:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-    closeTxt:SetPoint("CENTER")
-    closeTxt:SetText("|cffA0AEC0x|r")
-    closeBtn:SetScript("OnClick", function() f:Hide() end)
+    ApplyCloseButtonIcon(closeBtn, 12)
+    closeBtn:SetScript("OnClick", function() VFSettings:Hide() end)
 
     local sub = f:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     sub:SetPoint("TOPLEFT", f, "TOPLEFT", 14, -38)
@@ -1515,25 +1907,43 @@ local function CreateSettingsFrame()
     sub:SetJustifyH("LEFT")
     sub:SetText("|cff94A3B8" .. (L["SET_SUBTITLE"] or "") .. "|r")
 
-    PopulateCategorizedSettings(f, settingsChecks, -62, 14, 314, 282, 28, 24, "GameFontHighlightSmall")
+    PopulateCategorizedSettings(f, settingsChecks, -62, 16, 324, 288, 28, 24, "GameFontHighlightSmall")
+
+    local botDiv = f:CreateTexture(nil, "ARTWORK")
+    botDiv:SetHeight(GetCrispEdgeSize(f))
+    botDiv:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", 16, 118)
+    botDiv:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -16, 118)
+    botDiv:SetColorTexture(0.85, 0.68, 0.25, 0.28)
 
     local sndLbl = f:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-    sndLbl:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", 16, 82)
+    sndLbl:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", 16, 92)
     sndLbl:SetText("|cffE5B842" .. (L["SET_ARRIVAL_SOUND"] or "Departure Sound") .. ":|r")
     local sndDD = CreateSoundDropdown(f, 165, "arrivalSound", "boat_dock", "SET_ARRIVAL_SOUND", "SET_ARRIVAL_SOUND_TIP")
     sndDD:SetPoint("LEFT", sndLbl, "RIGHT", 8, 0)
 
     local flSndLbl = f:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-    flSndLbl:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", 314, 82)
+    flSndLbl:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", 324, 92)
     flSndLbl:SetText("|cffE5B842" .. (L["SET_FLIGHT_LAND_SND"] or "Flight Landing Sound") .. ":|r")
-    local flSndDD = CreateSoundDropdown(f, 155, "flightLandingSound", "off", "SET_FLIGHT_LAND_SND", "SET_FLIGHT_LAND_SND_TIP")
+    local flSndDD = CreateSoundDropdown(f, 150, "flightLandingSound", "off", "SET_FLIGHT_LAND_SND", "SET_FLIGHT_LAND_SND_TIP")
     flSndDD:SetPoint("LEFT", flSndLbl, "RIGHT", 8, 0)
 
     local langLbl = f:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-    langLbl:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", 16, 50)
+    langLbl:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", 16, 60)
     langLbl:SetText("|cffE5B842" .. (L["SET_LANGUAGE"] or "Interface Language") .. ":|r")
-    local langDD = CreateLanguageDropdown(f, 185)
+    local langDD = CreateLanguageDropdown(f, 165)
     langDD:SetPoint("LEFT", langLbl, "RIGHT", 8, 0)
+
+    local leadLbl = f:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+    leadLbl:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", 324, 60)
+    leadLbl:SetText("|cffE5B842" .. (L["SET_DEPART_LEAD"] or "Alert Lead Time") .. ":|r")
+    local leadSl = CreateDepartureLeadSlider(f, 118)
+    leadSl:SetPoint("LEFT", leadLbl, "RIGHT", 8, 0)
+
+    local btnDiv = f:CreateTexture(nil, "ARTWORK")
+    btnDiv:SetHeight(GetCrispEdgeSize(f))
+    btnDiv:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", 16, 48)
+    btnDiv:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -16, 48)
+    btnDiv:SetColorTexture(0.85, 0.68, 0.25, 0.28)
 
     local resetBtn = CreateFrame("Button", nil, f, "BackdropTemplate")
     resetBtn:SetSize(210, 26)
@@ -1541,7 +1951,7 @@ local function CreateSettingsFrame()
     resetBtn:SetBackdrop({
         bgFile   = "Interface\\Buttons\\WHITE8x8",
         edgeFile = "Interface\\Buttons\\WHITE8x8",
-        edgeSize = 1,
+        edgeSize = GetCrispEdgeSize(resetBtn),
     })
     resetBtn:SetBackdropColor(0.12, 0.16, 0.24, 0.95)
     resetBtn:SetBackdropBorderColor(0.35, 0.45, 0.60, 0.85)
@@ -1556,7 +1966,7 @@ local function CreateSettingsFrame()
     wizBtn:SetBackdrop({
         bgFile   = "Interface\\Buttons\\WHITE8x8",
         edgeFile = "Interface\\Buttons\\WHITE8x8",
-        edgeSize = 1,
+        edgeSize = GetCrispEdgeSize(wizBtn),
     })
     wizBtn:SetBackdropColor(0.14, 0.12, 0.08, 0.95)
     wizBtn:SetBackdropBorderColor(0.85, 0.68, 0.25, 0.80)
@@ -1564,9 +1974,22 @@ local function CreateSettingsFrame()
     wTxt:SetPoint("CENTER")
     wTxt:SetText("|cffE5B842" .. (L["SET_RUN_WIZARD"] or "Run Welcome Wizard") .. "|r")
     wizBtn:SetScript("OnClick", function()
-        f:Hide()
+        VFSettings:Hide()
         if VF.Onboarding and VF.Onboarding.Show then VF.Onboarding:Show() end
     end)
+
+    -- Smooth GPU-accelerated Fade-In / Fade-Out
+    local fi = f:CreateAnimationGroup()
+    local fia = fi:CreateAnimation("Alpha")
+    fia:SetFromAlpha(0); fia:SetToAlpha(1); fia:SetDuration(0.22); fia:SetSmoothing("OUT")
+    fi:SetScript("OnFinished", function() f:SetAlpha(1) end)
+    f.fadeInAnim = fi
+
+    local fo = f:CreateAnimationGroup()
+    local foa = fo:CreateAnimation("Alpha")
+    foa:SetFromAlpha(1); foa:SetToAlpha(0); foa:SetDuration(0.22); foa:SetSmoothing("IN")
+    fo:SetScript("OnFinished", function() f:Hide(); f:SetAlpha(1) end)
+    f.fadeOutAnim = fo
 
     f:Hide()
     VF:ApplyFontToHierarchy(f)
@@ -1584,7 +2007,7 @@ local function RegisterBlizzardSettingsPanel()
 
     local title = panel:CreateFontString(nil, "ARTWORK", "GameFontNormalLarge")
     title:SetPoint("TOPLEFT", 16, -16)
-    title:SetText("|cffE5B842" .. L["ADDON_TITLE"] .. "|r  |cff94A3B8v" .. (VF.VERSION or "1.0.0") .. "|r")
+    title:SetText("|cffE5B842" .. L["ADDON_TITLE"] .. "|r  |cff94A3B8v" .. (VF.version or "1.0.1") .. "|r")
 
     local sub = panel:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
     sub:SetPoint("TOPLEFT", title, "BOTTOMLEFT", 0, -6)
@@ -1615,8 +2038,14 @@ local function RegisterBlizzardSettingsPanel()
     local langLbl = panel:CreateFontString(nil, "ARTWORK", "GameFontNormal")
     langLbl:SetPoint("TOPLEFT", panel, "TOPLEFT", 16, bottomY - 38)
     langLbl:SetText("|cffE5B842" .. (L["SET_LANGUAGE"] or "Interface Language") .. ":|r")
-    local langDD = CreateLanguageDropdown(panel, 185)
+    local langDD = CreateLanguageDropdown(panel, 165)
     langDD:SetPoint("LEFT", langLbl, "RIGHT", 8, 0)
+
+    local leadLbl = panel:CreateFontString(nil, "ARTWORK", "GameFontNormal")
+    leadLbl:SetPoint("TOPLEFT", panel, "TOPLEFT", 316, bottomY - 38)
+    leadLbl:SetText("|cffE5B842" .. (L["SET_DEPART_LEAD"] or "Alert Lead Time") .. ":|r")
+    local leadSl = CreateDepartureLeadSlider(panel, 118)
+    leadSl:SetPoint("LEFT", leadLbl, "RIGHT", 8, 0)
 
     local resetBtn = CreateFrame("Button", nil, panel, "UIPanelButtonTemplate")
     resetBtn:SetSize(210, 26)
@@ -1649,14 +2078,43 @@ local function RegisterBlizzardSettingsPanel()
     end
 end
 
-function VFSettings:Toggle()
+function VFSettings:Show()
     local f = CreateSettingsFrame()
-    if f:IsShown() then
-        f:Hide()
-        return
-    end
     SyncAllSettingCheckboxes()
-    f:Show()
+    local wasHiddenOrFading = (not f:IsShown()) or (f.fadeOutAnim and f.fadeOutAnim:IsPlaying())
+    if f.fadeOutAnim and f.fadeOutAnim:IsPlaying() then
+        f.fadeOutAnim:Stop()
+    end
+    if wasHiddenOrFading then
+        f:SetAlpha(0)
+        f:Show()
+        if f.fadeInAnim then f.fadeInAnim:Play() else f:SetAlpha(1) end
+    else
+        f:SetAlpha(1)
+        f:Show()
+    end
+end
+
+function VFSettings:Hide()
+    if not settingsFrame or not settingsFrame:IsShown() then return end
+    if settingsFrame.fadeOutAnim and settingsFrame.fadeOutAnim:IsPlaying() then return end
+    if settingsFrame.fadeInAnim and settingsFrame.fadeInAnim:IsPlaying() then
+        settingsFrame.fadeInAnim:Stop()
+    end
+    if settingsFrame.fadeOutAnim then
+        settingsFrame.fadeOutAnim:Play()
+    else
+        settingsFrame:Hide()
+    end
+end
+
+function VFSettings:Toggle()
+    local isVis = settingsFrame and settingsFrame:IsShown() and not (settingsFrame.fadeOutAnim and settingsFrame.fadeOutAnim:IsPlaying())
+    if isVis then
+        self:Hide()
+    else
+        self:Show()
+    end
 end
 
 -- ============================================================================
@@ -1824,9 +2282,7 @@ local function CreateOnboardingFrame()
     local closeBtn = CreateFrame("Button", nil, f)
     closeBtn:SetSize(22, 22)
     closeBtn:SetPoint("RIGHT", hdr, "RIGHT", -8, 0)
-    local closeTxt = closeBtn:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-    closeTxt:SetPoint("CENTER")
-    closeTxt:SetText("|cffA0AEC0x|r")
+    ApplyCloseButtonIcon(closeBtn, 12)
     closeBtn:SetScript("OnClick", function()
         MarkOnboardingDoneForChar()
         f.fadeOutAnim:Play()
@@ -2165,9 +2621,228 @@ function Onboarding:Show()
     if f.fadeInAnim then f.fadeInAnim:Play() else f:SetAlpha(1) end
 end
 
+-- ============================================================================
+-- Floating Favorites HUD Bar (WeakAura-style) + Zero-Taint HUD Edit Mode Hook
+-- ============================================================================
+VF.FavoritesHUD = {}
+local FavHUD = VF.FavoritesHUD
+local favHudFrame = nil
+local favHudRows = {}
+local favHudTicker = nil
+local inEditMode = false
+local FAV_HUD_W = 276
+local FAV_ROW_H = 20
+
+local function CreateFavHudFrame()
+    if favHudFrame then return favHudFrame end
+    local f = CreateFrame("Frame", "VoyagerForeverFavoritesHUD", UIParent, "BackdropTemplate")
+    f:SetSize(FAV_HUD_W, 44)
+    f:SetFrameStrata("MEDIUM")
+    f:SetFrameLevel(9)
+    f:SetClampedToScreen(true)
+    f:SetMovable(true)
+    f:EnableMouse(false)
+    f:RegisterForDrag("LeftButton")
+
+    if VF.db and VF.db.favHudPos then
+        local p = VF.db.favHudPos
+        f:SetPoint(p.point or "TOPRIGHT", UIParent, p.relPoint or "TOPRIGHT", p.x or -220, p.y or -180)
+    else
+        f:SetPoint("TOPRIGHT", UIParent, "TOPRIGHT", -220, -180)
+    end
+
+    f:SetScript("OnDragStart", function(self)
+        if inEditMode then self:StartMoving() end
+    end)
+    f:SetScript("OnDragStop", function(self)
+        self:StopMovingOrSizing()
+        local pt, _, relPt, x, y = self:GetPoint()
+        if VF.db then VF.db.favHudPos = { point = pt, relPoint = relPt, x = x, y = y } end
+    end)
+
+    -- Blizzard Edit Mode style translucent blue mover overlay (shown ONLY during Edit Mode!)
+    local em = CreateFrame("Frame", nil, f, "BackdropTemplate")
+    em:SetAllPoints(f)
+    em:SetFrameLevel(20)
+    em:SetBackdrop({
+        bgFile   = "Interface\\Buttons\\WHITE8x8",
+        edgeFile = "Interface\\Buttons\\WHITE8x8",
+        edgeSize = GetCrispEdgeSize(em),
+    })
+    em:SetBackdropColor(0.10, 0.34, 0.68, 0.52)
+    em:SetBackdropBorderColor(0.32, 0.72, 1.00, 0.95)
+    local emTxt = em:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+    emTxt:SetPoint("CENTER")
+    emTxt:SetText("|cffFFFFFFVoyager: " .. (VF.L["TAB_FAV"] or "Favorites") .. " HUD|r")
+    em:Hide()
+    f.editOverlay = em
+
+    f:Hide()
+    VF:ApplyFontToHierarchy(f)
+    favHudFrame = f
+    return f
+end
+
+local function GetOrCreateFavHudRow(idx)
+    if favHudRows[idx] then return favHudRows[idx] end
+    local r = CreateFrame("Frame", nil, favHudFrame)
+    r:SetSize(FAV_HUD_W, FAV_ROW_H)
+    r.bg = r:CreateTexture(nil, "BACKGROUND")
+    r.bg:SetAllPoints()
+    r.bg:SetColorTexture(0.05, 0.07, 0.11, 0.74)
+
+    r.accent = r:CreateTexture(nil, "ARTWORK")
+    r.accent:SetWidth(2)
+    r.accent:SetPoint("TOPLEFT", r, "TOPLEFT", 0, 0)
+    r.accent:SetPoint("BOTTOMLEFT", r, "BOTTOMLEFT", 0, 0)
+
+    r.star = r:CreateTexture(nil, "OVERLAY")
+    r.star:SetSize(10, 10)
+    r.star:SetPoint("LEFT", r, "LEFT", 6, 0)
+    r.star:SetTexture(STAR_FILLED_TEX)
+    r.star:SetVertexColor(0.96, 0.78, 0.25, 0.95)
+
+    r.leftFS = r:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+    r.leftFS:SetPoint("LEFT", r.star, "RIGHT", 5, 0)
+    r.leftFS:SetPoint("RIGHT", r, "RIGHT", -78, 0)
+    r.leftFS:SetJustifyH("LEFT")
+    r.leftFS:SetWordWrap(false)
+
+    r.rightFS = r:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    r.rightFS:SetPoint("RIGHT", r, "RIGHT", -6, 0)
+    r.rightFS:SetJustifyH("RIGHT")
+
+    VF:ApplyFontToHierarchy(r)
+    favHudRows[idx] = r
+    return r
+end
+
+local function StopFavHudTicker()
+    if favHudTicker then favHudTicker:Cancel(); favHudTicker = nil end
+end
+
+function FavHUD:Refresh()
+    local enabled = (VF.db and VF.db.settings and VF.db.settings.showFavoritesHUD == true)
+    if not enabled and not inEditMode then
+        if favHudFrame then favHudFrame:Hide() end
+        StopFavHudTicker()
+        return
+    end
+    if not enabled and inEditMode then
+        if favHudFrame then favHudFrame:Hide() end
+        StopFavHudTicker()
+        return
+    end
+
+    local f = CreateFavHudFrame()
+    local L = VF.L
+    local transports = (VF.Data and VF.Data.Transports) or {}
+    local idx = 0
+    local y = 0
+
+    for _, tr in ipairs(transports) do
+        local dirs = { { side = "a", from = tr.a and tr.a[1] or "", to = tr.b and tr.b[1] or "" } }
+        if not tr.oneWay and tr.b then
+            dirs[2] = { side = "b", from = tr.b[1] or "", to = tr.a and tr.a[1] or "" }
+        end
+        for _, d in ipairs(dirs) do
+            local favKey = tr.id .. ":" .. d.side
+            if IsRouteFavorite(favKey) then
+                idx = idx + 1
+                local r = GetOrCreateFavHudRow(idx)
+                r:ClearAllPoints()
+                r:SetPoint("TOPLEFT", f, "TOPLEFT", 0, y)
+                r.leftFS:SetText(string.format("|cffE2E8F0%s|r %s |cffFFFFFF%s|r", d.from, VF.ARROW_ICON, d.to))
+
+                local isOnBoard = VF.Transit and (VF.Transit.activeRideServiceId == tr.id)
+                local arrSec, depSec, isTimed = nil, nil, false
+                if VF.Transit and VF.Transit.GetNextArrival then
+                    arrSec, depSec, isTimed = VF.Transit:GetNextArrival(tr.id, d.side)
+                end
+                if isOnBoard then
+                    r.accent:SetColorTexture(0.24, 0.68, 0.96, 0.95)
+                    r.rightFS:SetText("|cff66CCFF" .. L["STATUS_ONBOARD"] .. "|r")
+                elseif isTimed and arrSec ~= nil then
+                    if arrSec == 0 then
+                        r.accent:SetColorTexture(0.22, 0.85, 0.46, 0.95)
+                        r.rightFS:SetText("|cff38D975" .. VF:FormatTime(depSec or 0) .. "|r")
+                    else
+                        r.accent:SetColorTexture(0.90, 0.72, 0.25, 0.90)
+                        r.rightFS:SetText("|cff66CCFF" .. VF:FormatTime(arrSec) .. "|r")
+                    end
+                else
+                    r.accent:SetColorTexture(0.45, 0.50, 0.58, 0.65)
+                    r.rightFS:SetText("|cff718096--|r")
+                end
+                r:Show()
+                y = y - (FAV_ROW_H + 2)
+            end
+        end
+    end
+
+    for i = idx + 1, #favHudRows do favHudRows[i]:Hide() end
+
+    if idx == 0 and not inEditMode then
+        f:Hide()
+        StopFavHudTicker()
+        return
+    end
+
+    local totalH = math.max(36, idx * (FAV_ROW_H + 2) - (idx > 0 and 2 or 0))
+    f:SetSize(FAV_HUD_W, totalH)
+    f:EnableMouse(inEditMode)
+    if inEditMode then
+        f.editOverlay:Show()
+    else
+        f.editOverlay:Hide()
+    end
+    f:Show()
+
+    if not favHudTicker and C_Timer and C_Timer.NewTicker then
+        favHudTicker = C_Timer.NewTicker(1.0, function()
+            if favHudFrame and favHudFrame:IsShown() then FavHUD:Refresh() end
+        end)
+    end
+end
+
+function FavHUD:ResetPosition()
+    if favHudFrame then
+        favHudFrame:ClearAllPoints()
+        favHudFrame:SetPoint("TOPRIGHT", UIParent, "TOPRIGHT", -220, -180)
+    end
+end
+
+local editModeHooked = false
+function FavHUD:Init()
+    if editModeHooked then return end
+    editModeHooked = true
+
+    local function OnEditModeEnter()
+        inEditMode = true
+        FavHUD:Refresh()
+    end
+    local function OnEditModeExit()
+        inEditMode = false
+        FavHUD:Refresh()
+    end
+
+    if EventRegistry and EventRegistry.RegisterCallback then
+        EventRegistry:RegisterCallback("EditMode.Enter", OnEditModeEnter, FavHUD)
+        EventRegistry:RegisterCallback("EditMode.Exit", OnEditModeExit, FavHUD)
+    elseif _G.EditModeManagerFrame and _G.EditModeManagerFrame.HookScript then
+        _G.EditModeManagerFrame:HookScript("OnShow", OnEditModeEnter)
+        _G.EditModeManagerFrame:HookScript("OnHide", OnEditModeExit)
+    end
+
+    VF:On("FAVORITES_UPDATED", function() FavHUD:Refresh() end)
+    VF:On("TIMETABLE_UPDATED", function() if favHudFrame and favHudFrame:IsShown() then FavHUD:Refresh() end end)
+    FavHUD:Refresh()
+end
+
 VF:RegisterGameEvent("PLAYER_LOGIN", function()
     CreateMinimapButton()
     RegisterBlizzardSettingsPanel()
+    if VF.FavoritesHUD and VF.FavoritesHUD.Init then VF.FavoritesHUD:Init() end
     if VF.db and VF.db.settings and VF.db.settings.showTimetableOnLogin == true then
         C_Timer.After(1.5, function()
             Card:ShowMode("local")
