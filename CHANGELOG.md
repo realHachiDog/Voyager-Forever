@@ -1,3 +1,26 @@
+### Voyager: Forever — v1.0.3
+
+- **New — Year-Round Interactive Pixel-Art Seasonal Decorations (`UI\SeasonalFX.lua`):**
+  - Added a full suite of 100% pure-Lua (`WHITE8x8`, zero external libraries, zero `.tga`/`.png` assets, zero CPU when idle) interactive day/night seasonal dioramas adorning both the **Timetable Card** and **Dock Timer Bar** with clickless mouse interactivity:
+    - **Winter (Dec–Jan):** GPU snowfall and adaptive full-width accumulating snowdrift.
+    - **New Year's (Dec 31 – Jan 2):** 1px ballistic fireworks engine with 10 vibrant color palettes, drag & gravity parabolas, glitter trails, and staggered salvos of up to **8 rockets**.
+    - **Spring – Day (Mar–May, 06:00–19:59):** Wind-rippled spring grass meadow, organically clumped swaying wildflowers (shedding golden pollen on mouse brush), drifting dandelion fluff, and interactive bumblebees & directional 4-frame circling butterflies (max 1 per flower, startled away by your cursor).
+    - **Spring – Night (Mar–May, 20:00–05:59):** Moonlit layered pond with floating water-lilies, asymmetric leaning cattail reedbeds, and 7-layer radial-glow fireflies casting live reflections on the water (swirling with mouse breeze).
+    - **Summer – Day (Jun–Aug, 06:00–19:59):** Warm pixel sand dune with starfish & shells, hybrid swaying palm trees with coconuts, drifting clouds, sunlit motes, and a clickless mouse-kickable beach ball.
+    - **Summer – Night (Jun–Aug, 20:00–05:59):** Razor-sharp 1px classic A-frame camping tent (hover to toggle interior lantern), live 1px fluid-particle campfire with 8-layer clipped radial glow, mouse-breeze stoking & vivid rising embers, flickering firelight grass bounce, mossy sitting log, towering pine trees, twinkling stars & shooting stars.
+    - **Autumn – Day & Night (Sep–Nov):** Plump overlapping pumpkins, a dense 4× autumn leaf carpet, and an interactive scurrying hedgehog carrying a random red apple, golden pear, or maple leaf (hover pumpkins to summon, block its path with your cursor to make it hop and turn around, kicking up leaves as it runs!). Daytime features tumbling autumn leaves; nighttime adds moonlit wet leaves and diagonal 1px splashing pixel rain.
+    - **Halloween (Oct 18 – Nov 2):** Medieval dripping wax candle clusters with 8-layer radial bloom (brush cursor to snuff & toggle between Warm Medieval and Hallowed Green-Blue spectral flames with curling smoke) and upside-down hanging pixel bats with blinking eyes, autonomous flights, mouse-scare, tab-switch & toast-stack relocation, smooth fly-away exit, and mid-air recall.
+- **New — Seasonal Theme Selector & Settings Section:**
+  - Added a dedicated **Seasonal UI Decorations** section in both `/vf settings` and **Blizzard Settings → AddOns** with a persistent **Seasonal Theme** dropdown (*Automatic* or pin any seasonal, holiday, or day/night theme year-round), plus `/vf season <theme>` for instant previewing.
+  - Updated all **11 supported languages** (`enUS`, `huHU`, `deDE`, `frFR`, `esES`, `itIT`, `ptBR`, `ruRU`, `koKR`, `zhCN`, `zhTW`) at exact `156/156` key parity.
+- **Bug Fix — World Refresh Footer Text Overflow:** Anchored the Timetable Card footer (`hintText`) cleanly within the left/right card margins with single-line clipping (`SetWordWrap(false)`) and a length guard on the shard countdown prefix so long World Refresh warning messages never overflow outside the window frame.
+- **Bug Fix — Multi-Pier Departure Sound Alert:**
+  - Fixed departure alarm sounds firing while standing in shared multi-route dock zones (Auberdine, Menethil Harbor, Orgrimmar, Undercity, Grom'gol); departure alerts now play strictly when waiting on a single specific pier (`#dockList == 1`) and outside the post-disembark grace window.
+- **Architecture & Performance:**
+  - Extracted all seasonal engines into modular `UI\SeasonalFX.lua` with Lua 5.1 upvalue-safe builders, `O(1)` firework particle pool cursor, and Ketho WoW API / `lua-language-server` verification (`0` diagnostics in `SeasonalFX.lua`, `0` leaked globals).
+
+---
+
 ### Voyager: Forever — v1.0.2
 
 - **New — Favorites Tab (`★`), Floating Favorites HUD (Edit Mode) & WeakAuras API:**
