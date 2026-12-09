@@ -2,7 +2,7 @@
 ## Title: |cffE5B842Voyager|r: |cff66CCFFForever|r
 ## Notes: Live, zero-chat P2P timetables for Boats, Zeppelins, Airships & the Deeprun Tram in WoW: Forever.
 ## Author: HachiDog
-## Version: 1.0.2
+## Version: 1.0.3
 ## X-Wago-ID: aND92Y6o
 ## SavedVariables: VoyagerForeverDB
 ## OptionalDeps: OpenMap, GuildLedgerForever
