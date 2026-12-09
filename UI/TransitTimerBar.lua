@@ -255,13 +255,36 @@ local function CreateBarFrame()
             return math.max(100, math.floor((f:GetWidth() or BAR_W) + 0.5))
         end
 
+        local barFw = VF.AttachFireworks and VF:AttachFireworks(f, { stripH = 114, sparks = 22, poolSize = 450, maxSalvo = 3, padX = 34, interval = 2.2, drainOnHide = true }) or nil
+        local barSpr = VF.AttachSpringEffect and VF:AttachSpringEffect(f, {
+            stripH = 84, count = 44, padX = 22, drainOnHide = true,
+            getBottomAnchor = function()
+                local bottom = f
+                local bestIdx = 1
+                for idx, sf in pairs(extraBars) do
+                    if idx > bestIdx and sf:IsShown() and not (sf.fadeOutAnim and sf.fadeOutAnim:IsPlaying()) then
+                        bestIdx = idx
+                        bottom = sf
+                    end
+                end
+                if bestIdx == 1 and f.pill and f.pill:IsShown() then
+                    return f.pill
+                end
+                return bottom
+            end,
+        }) or nil
+
         local function IsWinterActive()
             if VF.db and VF.db.settings and VF.db.settings.showSeasonalEffects == false then
                 return false
             end
-            local ov = VF._debugSeasonOverride
+            if (VF.IsNewYearActive and VF:IsNewYearActive()) or (VF.GetSpringMode and VF:GetSpringMode()) then
+                return false
+            end
+            local ov = (VF.GetSeasonOverride and VF:GetSeasonOverride()) or VF._debugSeasonOverride
             if ov == "off" then return false end
             if ov == "winter" then return true end
+            if ov and ov ~= "auto" then return false end
             if not date then return false end
             local t = date("*t")
             return t and (t.month == 12 or t.month == 1)
@@ -348,6 +371,10 @@ local function CreateBarFrame()
         end
 
         local function DrainBarSnow()
+            if barFw then barFw:Drain() end
+            if barSpr then
+                if barSpr.Drain then barSpr:Drain() else barSpr:Stop() end
+            end
             -- Let already-visible mid-air flakes finish their current fall & natural fade-out; stop unstarted ones
             local anyDraining = false
             for _, list in ipairs({ landFlakes, passFlakes }) do
@@ -381,6 +408,20 @@ local function CreateBarFrame()
 
         local function StartBarSnow(resetDrift)
             StopBarSnow()
+            if VF.IsNewYearActive and VF:IsNewYearActive() then
+                topStrip:Hide(); behindStrip:Hide(); snowDrift:Hide()
+                if barSpr then barSpr:Stop() end
+                if barFw then barFw:Start() end
+                return
+            end
+            if VF.GetSpringMode and VF:GetSpringMode() then
+                topStrip:Hide(); behindStrip:Hide(); snowDrift:Hide()
+                if barFw then barFw:Stop() end
+                if barSpr then barSpr:Start() end
+                return
+            end
+            if barFw then barFw:Stop() end
+            if barSpr then barSpr:Stop() end
             if not IsWinterActive() then
                 topStrip:Hide(); behindStrip:Hide(); snowDrift:Hide()
                 return
@@ -492,6 +533,11 @@ local function CreateBarFrame()
         f._behindStrip = behindStrip
         f._belowBaseH = BELOW_H
         f._refreshBarSnow = StartBarSnow
+        if f.fadeOutAnim then
+            f.fadeOutAnim:HookScript("OnPlay", function()
+                if barSpr and barSpr.Drain then barSpr:Drain() end
+            end)
+        end
         f:HookScript("OnShow", function() StartBarSnow(true) end)
         f:HookScript("OnHide", DrainBarSnow)
         f:HookScript("OnSizeChanged", function(_, w)
@@ -602,14 +648,18 @@ function Bar:UpdateMulti(items)
         f.pill:Hide()
     end
 
-    local wasHiddenOrFadingOut = (not f:IsShown()) or (f.fadeOutAnim and f.fadeOutAnim:IsPlaying())
-    if f.fadeOutAnim and f.fadeOutAnim:IsPlaying() then
+    local wasFadingOut = (f.fadeOutAnim and f.fadeOutAnim:IsPlaying())
+    local wasHiddenOrFadingOut = (not f:IsShown()) or wasFadingOut
+    if wasFadingOut then
         f.fadeOutAnim:Stop()
     end
     if wasHiddenOrFadingOut then
         f:SetAlpha(0)
         f:Show()
         if f.fadeInAnim then f.fadeInAnim:Play() else f:SetAlpha(1) end
+        if wasFadingOut and f._refreshBarSnow then
+            f._refreshBarSnow(false)
+        end
     elseif not f:IsShown() then
         f:SetAlpha(1)
         f:Show()

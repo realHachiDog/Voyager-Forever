@@ -34,6 +34,7 @@ function Database:Init()
         showMinimapButton     = true,
         showTimetableOnLogin  = false,
         showSeasonalEffects   = true,
+        seasonalThemeOverride = "auto",
         enableP2PSync         = true,
         enablePublicYellSync  = true,
         enableExternalHarvest = true,

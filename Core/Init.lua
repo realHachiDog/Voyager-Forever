@@ -347,10 +347,10 @@ SlashCmdList["VOYAGERFOREVER"] = function(msg)
         end
     elseif string.sub(cmd, 1, 6) == "season" then
         local arg = string.lower(strtrim(string.sub(msg or "", 7)))
-        local valid = { winter = true, spring = true, summer = true, autumn = true, off = true, auto = true }
+        local valid = { winter = true, newyear = true, spring = true, springday = true, springnight = true, summer = true, summerday = true, summernight = true, autumn = true, autumnday = true, autumnnight = true, halloween = true, off = true, auto = true }
         if arg == "" then
-            -- Cycle through the 4 themes for quick visual preview
-            local order = { "winter", "spring", "summer", "autumn", "off" }
+            -- Cycle through seasonal themes for quick visual preview
+            local order = { "winter", "newyear", "springday", "springnight", "summerday", "summernight", "autumnday", "autumnnight", "halloween", "off" }
             local cur = VF._debugSeasonOverride or "auto"
             local nextIdx = 1
             for i, k in ipairs(order) do
@@ -359,7 +359,7 @@ SlashCmdList["VOYAGERFOREVER"] = function(msg)
             arg = order[nextIdx]
         end
         if not valid[arg] then
-            VF:Print("Usage: /vf season [winter|spring|summer|autumn|auto|off]")
+            VF:Print("Usage: /vf season [winter|newyear|springday|springnight|summerday|summernight|autumnday|autumnnight|halloween|auto|off]")
             return
         end
         VF._debugSeasonOverride = arg

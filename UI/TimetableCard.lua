@@ -399,7 +399,10 @@ local function CreateCardFrame()
     f.allContent = content
 
     f.hintText = f:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
-    f.hintText:SetPoint("BOTTOM", f, "BOTTOM", 0, 6)
+    f.hintText:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", 10, 6)
+    f.hintText:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -10, 6)
+    f.hintText:SetJustifyH("CENTER")
+    f.hintText:SetWordWrap(false)
     f.hintText:SetText(VF.L["TIMETABLE_HINT"])
 
     -- ========================================================================
@@ -726,10 +729,16 @@ local function CreateCardFrame()
         end
     end
 
+    local fwCtrl = VF.AttachFireworks and VF:AttachFireworks(f, { stripH = 142, sparks = 28, poolSize = 650, maxSalvo = 4, padX = 44, interval = 2.0 }) or nil
+    local sprCtrl = VF.AttachSpringEffect and VF:AttachSpringEffect(f, { stripH = 112, count = 72, padX = 28, drainOnHide = true }) or nil
+    f._sprCtrl = sprCtrl
+
     local function ResolveAutoSeason()
         if VF.db and VF.db.settings and VF.db.settings.showSeasonalEffects == false then
             return nil
         end
+        if VF.IsNewYearActive and VF:IsNewYearActive() then return "newyear" end
+        if VF.GetSpringMode and VF:GetSpringMode() then return "spring" end
         if not date then return nil end
         local t = date("*t")
         if not t then return nil end
@@ -745,9 +754,11 @@ local function CreateCardFrame()
         if VF.db and VF.db.settings and VF.db.settings.showSeasonalEffects == false then
             f._activeSeasonKey = nil
             BuildSeasonParticles(nil, true)
+            if fwCtrl then fwCtrl:Stop() end
+            if sprCtrl then sprCtrl:Stop() end
             return
         end
-        local key = VF._debugSeasonOverride
+        local key = (VF.GetSeasonOverride and VF:GetSeasonOverride()) or VF._debugSeasonOverride
         if key == "off" then
             key = nil
         elseif not key or key == "auto" then
@@ -755,7 +766,19 @@ local function CreateCardFrame()
         end
         f._activeSeasonKey = key
         f._lastSeasonW = math.floor((f:GetWidth() or LOCAL_WIDTH) + 0.5)
-        BuildSeasonParticles(key, true)
+        if key == "newyear" then
+            BuildSeasonParticles(nil, true)
+            if sprCtrl then sprCtrl:Stop() end
+            if fwCtrl then fwCtrl:Start() end
+        elseif VF.GetSpringMode and VF:GetSpringMode() then
+            BuildSeasonParticles(nil, true)
+            if fwCtrl then fwCtrl:Stop() end
+            if sprCtrl then sprCtrl:Start() end
+        else
+            if fwCtrl then fwCtrl:Stop() end
+            if sprCtrl then sprCtrl:Stop() end
+            BuildSeasonParticles(key, true)
+        end
     end
 
     f:HookScript("OnShow", function(self)
@@ -770,6 +793,10 @@ local function CreateCardFrame()
         Card:ApplySeasonEffect()
     end)
     f:HookScript("OnHide", function()
+        if fwCtrl then fwCtrl:Stop() end
+        if sprCtrl then
+            if sprCtrl.Drain then sprCtrl:Drain() else sprCtrl:Stop() end
+        end
         for i = 1, #particles do
             if particles[i].ag then particles[i].ag:Stop() end
         end
@@ -797,6 +824,9 @@ local function CreateCardFrame()
     local cFadeOut = f:CreateAnimationGroup()
     local cAOut = cFadeOut:CreateAnimation("Alpha")
     cAOut:SetFromAlpha(1); cAOut:SetToAlpha(0); cAOut:SetDuration(0.22); cAOut:SetSmoothing("IN")
+    cFadeOut:SetScript("OnPlay", function()
+        if sprCtrl and sprCtrl.Drain then sprCtrl:Drain() end
+    end)
     cFadeOut:SetScript("OnFinished", function() f:Hide(); f:SetAlpha(1) end)
     f.fadeOutAnim = cFadeOut
 
@@ -1080,7 +1110,7 @@ function Card:Refresh()
             end
         end
         local warn = VF.L["WORLD_REFRESH_WARN"] or "Ships may be delayed until World Refresh finishes"
-        if refText then
+        if refText and #refText <= 28 then
             cardFrame.hintText:SetText("|cffF6AD55" .. refText .. " — " .. warn .. "|r")
         else
             cardFrame.hintText:SetText("|cffF6AD55" .. warn .. "|r")
@@ -1161,6 +1191,7 @@ function Card:Refresh()
 end
 
 function Card:ShowMode(mode)
+    local prevMode = currentMode
     if mode == "all" or mode == "fav" then
         currentMode = mode
     else
@@ -1175,11 +1206,15 @@ function Card:ShowMode(mode)
         f:SetAlpha(0)
         f:Show()
         if f.fadeInAnim then f.fadeInAnim:Play() else f:SetAlpha(1) end
+        Card:ApplySeasonEffect()
     else
         f:SetAlpha(1)
         f:Show()
     end
     self:Refresh()
+    if (not wasHiddenOrFading) and prevMode ~= currentMode and f._sprCtrl and f._sprCtrl.FlutterBats then
+        f._sprCtrl:FlutterBats()
+    end
     if not ticker and C_Timer and C_Timer.NewTicker then
         ticker = C_Timer.NewTicker(1.0, function()
             if cardFrame and cardFrame:IsShown() then Card:Refresh() end
@@ -1392,11 +1427,6 @@ local SETTING_SECTIONS = {
             { key = "showMinimapButton",    labelKey = "SET_MINIMAP_BTN",    tipKey = "SET_MINIMAP_BTN_TIP",    default = true,
               onChange = function(v) if minimapBtn then if v then minimapBtn:Show() else minimapBtn:Hide() end end end },
             { key = "showTimetableOnLogin", labelKey = "SET_SHOW_ON_LOGIN",  tipKey = "SET_SHOW_ON_LOGIN_TIP",  default = false },
-            { key = "showSeasonalEffects",  labelKey = "SET_SEASONAL_SNOW",  tipKey = "SET_SEASONAL_SNOW_TIP",  default = true,
-              onChange = function()
-                  if VF.TimetableCard and VF.TimetableCard.ApplySeasonEffect then VF.TimetableCard:ApplySeasonEffect() end
-                  if _G.VoyagerForeverTimerBar and _G.VoyagerForeverTimerBar._refreshBarSnow then _G.VoyagerForeverTimerBar._refreshBarSnow(true) end
-              end },
         },
     },
     {
@@ -1423,6 +1453,17 @@ local SETTING_SECTIONS = {
     },
 }
 
+local SEASONAL_EFFECTS_DEF = {
+    key = "showSeasonalEffects",
+    labelKey = "SET_SEASONAL_SNOW",
+    tipKey = "SET_SEASONAL_SNOW_TIP",
+    default = true,
+    onChange = function()
+        if VF.TimetableCard and VF.TimetableCard.ApplySeasonEffect then VF.TimetableCard:ApplySeasonEffect() end
+        if _G.VoyagerForeverTimerBar and _G.VoyagerForeverTimerBar._refreshBarSnow then _G.VoyagerForeverTimerBar._refreshBarSnow(true) end
+    end,
+}
+
 local function GetSettingValue(def)
     local s = VF.db and VF.db.settings
     if s and s[def.key] ~= nil then
@@ -1432,7 +1473,34 @@ local function GetSettingValue(def)
 end
 
 local soundDropdownButtons = {}
+local seasonDropdownButtons = {}
 local leadTimeSliders = {}
+
+local SEASON_THEME_OPTIONS = {
+    { key = "auto",        labelKey = "THEME_AUTO" },
+    { key = "winter",      labelKey = "THEME_WINTER" },
+    { key = "newyear",     labelKey = "THEME_NEWYEAR" },
+    { key = "spring",      labelKey = "THEME_SPRING" },
+    { key = "springday",   labelKey = "THEME_SPRING_DAY" },
+    { key = "springnight", labelKey = "THEME_SPRING_NIGHT" },
+    { key = "summer",      labelKey = "THEME_SUMMER" },
+    { key = "summerday",   labelKey = "THEME_SUMMER_DAY" },
+    { key = "summernight", labelKey = "THEME_SUMMER_NIGHT" },
+    { key = "autumn",      labelKey = "THEME_AUTUMN" },
+    { key = "autumnday",   labelKey = "THEME_AUTUMN_DAY" },
+    { key = "autumnnight", labelKey = "THEME_AUTUMN_NIGHT" },
+    { key = "halloween",   labelKey = "THEME_HALLOWEEN" },
+}
+
+local function GetSeasonThemeDisplayLabel(key)
+    local L = VF.L
+    for _, opt in ipairs(SEASON_THEME_OPTIONS) do
+        if opt.key == key then
+            return L[opt.labelKey] or key
+        end
+    end
+    return L["THEME_AUTO"] or "Automatic (Current Season)"
+end
 
 local function GetArrivalSoundDisplayLabel(key)
     local L = VF.L
@@ -1457,6 +1525,15 @@ local function SyncAllSettingCheckboxes()
             end
         end
     end
+    do
+        local sVal = GetSettingValue(SEASONAL_EFFECTS_DEF)
+        if settingsChecks[SEASONAL_EFFECTS_DEF.key] then
+            settingsChecks[SEASONAL_EFFECTS_DEF.key]:SetChecked(sVal)
+        end
+        if blizzSettingsChecks[SEASONAL_EFFECTS_DEF.key] then
+            blizzSettingsChecks[SEASONAL_EFFECTS_DEF.key]:SetChecked(sVal)
+        end
+    end
     local curLang = (VF.GetLocale and VF:GetLocale()) or "AUTO"
     local langText = GetLanguageDisplayLabel(curLang)
     for _, btn in ipairs(langDropdownButtons) do
@@ -1469,6 +1546,15 @@ local function SyncAllSettingCheckboxes()
             local raw = VF.db and VF.db.settings and VF.db.settings[btn._settingKey]
             local cur = (type(raw) == "string" and raw) or (raw == true and "alarm_3") or btn._defaultKey or "off"
             btn.valText:SetText(GetArrivalSoundDisplayLabel(cur))
+        end
+    end
+    local seasonalEnabled = not (VF.db and VF.db.settings and VF.db.settings.showSeasonalEffects == false)
+    local curTheme = (VF.db and VF.db.settings and type(VF.db.settings.seasonalThemeOverride) == "string" and VF.db.settings.seasonalThemeOverride) or "auto"
+    local themeText = GetSeasonThemeDisplayLabel(curTheme)
+    for _, btn in ipairs(seasonDropdownButtons) do
+        if btn and btn.valText then
+            btn.valText:SetText(themeText)
+            btn:SetAlpha(seasonalEnabled and 1.0 or 0.45)
         end
     end
     local leadSec = (VF.db and VF.db.settings and tonumber(VF.db.settings.departureSoundLeadSec)) or 20
@@ -1657,6 +1743,98 @@ local function CreateSoundDropdown(parent, width, settingKey, defaultKey, titleK
     parent:HookScript("OnHide", function() menu:Hide() end)
 
     soundDropdownButtons[#soundDropdownButtons + 1] = btn
+    return btn
+end
+
+local function CreateSeasonThemeDropdown(parent, width)
+    local L = VF.L
+    local w = width or 225
+    local btn = CreateFrame("Button", nil, parent, "BackdropTemplate")
+    btn:SetSize(w, 24)
+    btn:SetBackdrop({
+        bgFile   = "Interface\\Buttons\\WHITE8x8",
+        edgeFile = "Interface\\Buttons\\WHITE8x8",
+        edgeSize = GetCrispEdgeSize(btn),
+    })
+    btn:SetBackdropColor(0.09, 0.12, 0.19, 0.96)
+    btn:SetBackdropBorderColor(0.45, 0.52, 0.65, 0.85)
+
+    local curTheme = (VF.db and VF.db.settings and type(VF.db.settings.seasonalThemeOverride) == "string" and VF.db.settings.seasonalThemeOverride) or "auto"
+    local valText = btn:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    valText:SetPoint("LEFT", btn, "LEFT", 8, 0)
+    valText:SetPoint("RIGHT", btn, "RIGHT", -20, 0)
+    valText:SetJustifyH("LEFT")
+    valText:SetWordWrap(false)
+    valText:SetText(GetSeasonThemeDisplayLabel(curTheme))
+    btn.valText = valText
+
+    local arrow = btn:CreateTexture(nil, "OVERLAY")
+    arrow:SetSize(11, 11)
+    arrow:SetPoint("RIGHT", btn, "RIGHT", -6, 0)
+    arrow:SetTexture(CARET_DOWN_TEX)
+    arrow:SetVertexColor(0.90, 0.72, 0.25, 0.95)
+
+    local menu = CreateFrame("Frame", nil, btn, "BackdropTemplate")
+    menu:SetPoint("BOTTOMLEFT", btn, "TOPLEFT", 0, 2)
+    menu:SetSize(w, #SEASON_THEME_OPTIONS * 20 + 8)
+    menu:SetFrameStrata("TOOLTIP")
+    menu:SetBackdrop({
+        bgFile   = "Interface\\Buttons\\WHITE8x8",
+        edgeFile = "Interface\\Buttons\\WHITE8x8",
+        edgeSize = GetCrispEdgeSize(menu),
+    })
+    menu:SetBackdropColor(0.06, 0.08, 0.13, 0.98)
+    menu:SetBackdropBorderColor(0.85, 0.68, 0.25, 0.85)
+    menu:Hide()
+
+    for i, opt in ipairs(SEASON_THEME_OPTIONS) do
+        local item = CreateFrame("Button", nil, menu)
+        item:SetSize(w - 4, 20)
+        item:SetPoint("TOPLEFT", menu, "TOPLEFT", 2, -4 - (i - 1) * 20)
+        local hl = item:CreateTexture(nil, "HIGHLIGHT")
+        hl:SetAllPoints()
+        hl:SetColorTexture(0.85, 0.68, 0.25, 0.22)
+        local txt = item:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+        txt:SetPoint("LEFT", item, "LEFT", 6, 0)
+        txt:SetPoint("RIGHT", item, "RIGHT", -4, 0)
+        txt:SetJustifyH("LEFT")
+        txt:SetWordWrap(false)
+        txt:SetText(L[opt.labelKey] or opt.key)
+        item:SetScript("OnClick", function()
+            menu:Hide()
+            VF._debugSeasonOverride = nil
+            if VF.db and VF.db.settings then
+                VF.db.settings.seasonalThemeOverride = opt.key
+            end
+            SyncAllSettingCheckboxes()
+            if VF.TimetableCard and VF.TimetableCard.ApplySeasonEffect then
+                VF.TimetableCard:ApplySeasonEffect()
+            end
+            if _G.VoyagerForeverTimerBar and _G.VoyagerForeverTimerBar._refreshBarSnow and _G.VoyagerForeverTimerBar:IsShown() then
+                _G.VoyagerForeverTimerBar._refreshBarSnow(true)
+            end
+        end)
+    end
+
+    allDropdownMenus[#allDropdownMenus + 1] = menu
+    btn:SetScript("OnClick", function()
+        if menu:IsShown() then
+            menu:Hide()
+        else
+            CloseAllDropdownMenus(menu)
+            menu:Show()
+        end
+    end)
+    btn:SetScript("OnEnter", function(self)
+        GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+        GameTooltip:AddLine("|cffE5B842" .. (L["SET_SEASONAL_THEME"] or "Seasonal Theme") .. "|r")
+        GameTooltip:AddLine(L["SET_SEASONAL_THEME_TIP"] or "", 0.85, 0.90, 0.95, true)
+        GameTooltip:Show()
+    end)
+    btn:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    parent:HookScript("OnHide", function() menu:Hide() end)
+
+    seasonDropdownButtons[#seasonDropdownButtons + 1] = btn
     return btn
 end
 
@@ -1864,11 +2042,62 @@ local function PopulateCategorizedSettings(parent, checkMap, startY, col1X, col2
     return math.min(colY[1], colY[2])
 end
 
+local function PopulateSeasonalSection(parent, checkMap, topY, leftX, totalW, cbSize, labelFont, lblFontObj)
+    local L = VF.L
+    local def = SEASONAL_EFFECTS_DEF
+    local y = topY
+
+    local secTitle = parent:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+    secTitle:SetPoint("TOPLEFT", parent, "TOPLEFT", leftX, y)
+    secTitle:SetText("|cffE5B842" .. string.upper(L[def.labelKey] or "SEASONAL UI DECORATIONS") .. "|r")
+
+    local secLine = parent:CreateTexture(nil, "ARTWORK")
+    secLine:SetHeight(1)
+    secLine:SetPoint("TOPLEFT", parent, "TOPLEFT", leftX, y - 16)
+    secLine:SetWidth(totalW)
+    secLine:SetColorTexture(0.85, 0.68, 0.25, 0.35)
+
+    local rowY = y - 24
+
+    local cb = CreateFrame("CheckButton", nil, parent, "UICheckButtonTemplate")
+    cb:SetSize(cbSize, cbSize)
+    cb:SetPoint("TOPLEFT", parent, "TOPLEFT", leftX, rowY)
+
+    local lbl = parent:CreateFontString(nil, "OVERLAY", labelFont)
+    lbl:SetPoint("LEFT", cb, "RIGHT", 4, 0)
+    lbl:SetWidth(240)
+    lbl:SetJustifyH("LEFT")
+    lbl:SetWordWrap(true)
+    if lbl.SetMaxLines then lbl:SetMaxLines(2) end
+    lbl:SetText(L[def.labelKey] or def.key)
+
+    local hit = CreateFrame("Button", nil, parent)
+    hit:SetPoint("LEFT", cb, "RIGHT", 0, 0)
+    hit:SetSize(244, cbSize)
+    hit:SetScript("OnClick", function() cb:Click() end)
+    cb:SetScript("OnClick", function(self)
+        ApplySettingToggle(def, self:GetChecked() and true or false)
+    end)
+    AttachSettingTooltip(cb, def)
+    AttachSettingTooltip(hit, def)
+    checkMap[def.key] = cb
+
+    local ddW = 192
+    local themeDD = CreateSeasonThemeDropdown(parent, ddW)
+    themeDD:SetPoint("TOPRIGHT", parent, "TOPLEFT", leftX + totalW, rowY)
+
+    local themeLbl = parent:CreateFontString(nil, "OVERLAY", lblFontObj or "GameFontNormalSmall")
+    themeLbl:SetPoint("RIGHT", themeDD, "LEFT", -8, 0)
+    themeLbl:SetText("|cffE5B842" .. (L["SET_SEASONAL_THEME"] or "Seasonal Theme") .. ":|r")
+
+    return rowY - 34
+end
+
 local function CreateSettingsFrame()
     if settingsFrame then return settingsFrame end
     local L = VF.L
     local f = CreateFrame("Frame", "VoyagerForeverSettingsFrame", UIParent, "BackdropTemplate")
-    f:SetSize(630, 562)
+    f:SetSize(630, 588)
     f:SetPoint("CENTER", UIParent, "CENTER", 0, 40)
     f:SetFrameStrata("DIALOG")
     f:SetClampedToScreen(true)
@@ -1907,7 +2136,8 @@ local function CreateSettingsFrame()
     sub:SetJustifyH("LEFT")
     sub:SetText("|cff94A3B8" .. (L["SET_SUBTITLE"] or "") .. "|r")
 
-    PopulateCategorizedSettings(f, settingsChecks, -62, 16, 324, 288, 28, 24, "GameFontHighlightSmall")
+    local catBottomY = PopulateCategorizedSettings(f, settingsChecks, -62, 16, 324, 288, 28, 24, "GameFontHighlightSmall")
+    PopulateSeasonalSection(f, settingsChecks, catBottomY + 2, 16, 596, 24, "GameFontHighlightSmall", "GameFontNormalSmall")
 
     local botDiv = f:CreateTexture(nil, "ARTWORK")
     botDiv:SetHeight(GetCrispEdgeSize(f))
@@ -1941,8 +2171,8 @@ local function CreateSettingsFrame()
 
     local btnDiv = f:CreateTexture(nil, "ARTWORK")
     btnDiv:SetHeight(GetCrispEdgeSize(f))
-    btnDiv:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", 16, 48)
-    btnDiv:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -16, 48)
+    btnDiv:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", 16, 46)
+    btnDiv:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -16, 46)
     btnDiv:SetColorTexture(0.85, 0.68, 0.25, 0.28)
 
     local resetBtn = CreateFrame("Button", nil, f, "BackdropTemplate")
@@ -2021,7 +2251,8 @@ local function RegisterBlizzardSettingsPanel()
     div:SetPoint("TOPRIGHT", panel, "TOPRIGHT", -16, -62)
     div:SetColorTexture(0.85, 0.68, 0.25, 0.35)
 
-    local bottomY = PopulateCategorizedSettings(panel, blizzSettingsChecks, -78, 16, 316, 284, 30, 26, "GameFontHighlightSmall")
+    local catBottomY = PopulateCategorizedSettings(panel, blizzSettingsChecks, -78, 16, 316, 284, 30, 26, "GameFontHighlightSmall")
+    local bottomY = PopulateSeasonalSection(panel, blizzSettingsChecks, catBottomY + 2, 16, 584, 26, "GameFontHighlightSmall", "GameFontNormal")
 
     local sndLbl = panel:CreateFontString(nil, "ARTWORK", "GameFontNormal")
     sndLbl:SetPoint("TOPLEFT", panel, "TOPLEFT", 16, bottomY - 6)
@@ -2469,8 +2700,10 @@ local function CreateOnboardingFrame()
 
         local function IsObWinter()
             if VF.db and VF.db.settings and VF.db.settings.showSeasonalEffects == false then return false end
-            if VF._debugSeasonOverride == "off" then return false end
-            if VF._debugSeasonOverride == "winter" then return true end
+            local ov = (VF.GetSeasonOverride and VF:GetSeasonOverride()) or VF._debugSeasonOverride
+            if ov == "off" then return false end
+            if ov == "winter" then return true end
+            if ov and ov ~= "auto" then return false end
             if not date then return false end
             local t = date("*t")
             return t and (t.month == 12 or t.month == 1)

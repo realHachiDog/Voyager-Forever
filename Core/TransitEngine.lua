@@ -1357,8 +1357,9 @@ function Transit:UpdateLoop()
                             VF:Emit("BOARDING_STARTED", dock.serviceId, dock.side)
                         end
                         -- Departure warning sound: ONLY for boats, zeppelins, and airships (NOT Deeprun Tram),
-                        -- ONLY while standing on the pier/dock (not onboard, not in city), at user-configured lead time (0..60s, default 20s).
-                        if dock.kind ~= "tram" then
+                        -- ONLY while standing on a specific vessel's own pier/dock (#dockList == 1, never in shared multi-pier hubs),
+                        -- at user-configured lead time (0..60s, default 20s).
+                        if dock.kind ~= "tram" and (#dockList == 1) and (not inDisembarkWindow) then
                             local leadSec = (VF.db and VF.db.settings and tonumber(VF.db.settings.departureSoundLeadSec)) or 20
                             leadSec = math.max(0, math.min(60, math.floor(leadSec + 0.5)))
                             if remSec <= math.max(1, leadSec) then

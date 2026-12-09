@@ -30,6 +30,7 @@ Core\TransitEngine.lua
 Core\GossipEngine.lua
 Core\PublicAPI.lua
 
+UI\SeasonalFX.lua
 UI\TimetableCard.lua
 UI\TransitTimerBar.lua
 
