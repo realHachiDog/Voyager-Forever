@@ -729,7 +729,7 @@ local function CreateCardFrame()
         end
     end
 
-    local fwCtrl = VF.AttachFireworks and VF:AttachFireworks(f, { stripH = 142, sparks = 28, poolSize = 650, maxSalvo = 4, padX = 44, interval = 2.0 }) or nil
+    local fwCtrl = VF.AttachFireworks and VF:AttachFireworks(f, { stripH = 142, sparks = 28, poolSize = 1300, maxSalvo = 8, padX = 44, interval = 2.0 }) or nil
     local sprCtrl = VF.AttachSpringEffect and VF:AttachSpringEffect(f, { stripH = 112, count = 72, padX = 28, drainOnHide = true }) or nil
     f._sprCtrl = sprCtrl
 

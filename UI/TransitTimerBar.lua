@@ -255,7 +255,7 @@ local function CreateBarFrame()
             return math.max(100, math.floor((f:GetWidth() or BAR_W) + 0.5))
         end
 
-        local barFw = VF.AttachFireworks and VF:AttachFireworks(f, { stripH = 114, sparks = 22, poolSize = 450, maxSalvo = 3, padX = 34, interval = 2.2, drainOnHide = true }) or nil
+        local barFw = VF.AttachFireworks and VF:AttachFireworks(f, { stripH = 114, sparks = 22, poolSize = 1050, maxSalvo = 8, padX = 34, interval = 2.2, drainOnHide = true }) or nil
         local barSpr = VF.AttachSpringEffect and VF:AttachSpringEffect(f, {
             stripH = 84, count = 44, padX = 22, drainOnHide = true,
             getBottomAnchor = function()
