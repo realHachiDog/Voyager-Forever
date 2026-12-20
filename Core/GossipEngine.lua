@@ -640,8 +640,9 @@ local function HandleInbound(wire, channel, sender)
     end
 end
 
-local POLESTAR_PREFIX = "PolestarT1"
-local GLF_PREFIX      = "GLF2"
+local POLESTAR_PREFIX  = "PolestarT1"
+local GLF_PREFIX       = "GLF2"
+local DOCKWATCH_PREFIX = "DockWatch2"
 
 -- ============================================================================
 -- Passive Read-Only Harvester for Polestar ("PolestarT1") Transit Broadcasts
@@ -797,6 +798,111 @@ local function HandleGuildLedgerInbound(text, channel, sender)
     end
 end
 
+-- ============================================================================
+-- Passive Read-Only Harvester for DockWatch ("DockWatch2") Departure Reports
+-- Low trust (strictly Tier 3): never sends any bytes on DockWatch2 and NEVER
+-- relays DockWatch reports into Voyager's own VYF1 YELL/GUILD mesh.
+-- A single report can only populate an empty slot as TENTATIVE; 2+ witnesses
+-- promote to Tier 3 verified; never overrides Tier 1/2 unless 4+ quorum & 30m+ newer.
+-- ============================================================================
+local function HandleDockWatchInbound(text, channel, sender)
+    if VF.db and VF.db.settings and VF.db.settings.enableExternalHarvest == false then return end
+    if channel ~= "GUILD" and channel ~= "PARTY" and channel ~= "RAID" and channel ~= "YELL" then return end
+    if type(text) ~= "string" or #text < 12 then return end
+    if IsInInstance then
+        local inside, kind = IsInInstance()
+        if inside and (kind == "pvp" or kind == "arena") then return end
+    end
+    local myFull = VF:GetPlayerFullName()
+    if sender and (sender == myFull or VF:ShortName(sender) == VF:ShortName(myFull)) then return end
+    if not IsSameRealmSender(sender) then return end
+
+    local f = {}
+    local idx = 1
+    local pos = 1
+    local len = #text
+    while pos <= len + 1 do
+        local sep = string.find(text, ";", pos, true)
+        if sep then
+            f[idx] = string.sub(text, pos, sep - 1)
+            idx = idx + 1
+            pos = sep + 1
+        else
+            f[idx] = string.sub(text, pos)
+            break
+        end
+    end
+    if f[1] ~= "D" then return end
+
+    local fi, fx, fy = tonumber(f[2]), tonumber(f[3]), tonumber(f[4])
+    local ti, tx, ty = tonumber(f[5]), tonumber(f[6]), tonumber(f[7])
+    local depTime    = tonumber(f[8])
+    local dur        = tonumber(f[9])
+    if not (fi and fx and fy and ti and tx and ty and depTime and dur) then return end
+    -- Guard against NaN / Inf values
+    if fi ~= fi or fx ~= fx or fy ~= fy or ti ~= ti or tx ~= tx or ty ~= ty then return end
+    if depTime ~= depTime or dur ~= dur or depTime == math.huge or depTime == -math.huge or dur == math.huge or dur == -math.huge then return end
+
+    local nowServer = GetServerTime()
+    if depTime > (nowServer + 30) or depTime < (nowServer - MAX_AGE_SEC) then return end
+    if dur < 10 or dur > 1200 then return end
+
+    local witness = (f[18] == "G1" and type(f[19]) == "string" and #f[19] > 0 and #f[19] <= 60) and f[19] or sender
+    local sKey = "dw:" .. tostring(witness or "anon")
+    local oHash4 = VF:Hash4(sKey)
+    local ageSec = math.max(0, nowServer - depTime)
+    local maxDistSq = 80 * 80
+
+    local routes = VF.Data and VF.Data.TransitRoutes
+    if type(routes) ~= "table" then return end
+
+    for rId, route in pairs(routes) do
+        if route and route.kind ~= "lift" and route.period and route.period > 0 and type(route.stops) == "table" then
+            local matchedFrom = nil
+            local matchedTo = nil
+            for si, st in ipairs(route.stops) do
+                if st and st[3] and st[4] and st[5] then
+                    if not matchedFrom and st[3] == fi then
+                        local dx, dy = st[4] - fx, st[5] - fy
+                        if (dx * dx + dy * dy) <= maxDistSq then
+                            matchedFrom = si
+                        end
+                    end
+                    if not matchedTo and si ~= matchedFrom and st[3] == ti then
+                        local dx, dy = st[4] - tx, st[5] - ty
+                        if (dx * dx + dy * dy) <= maxDistSq then
+                            matchedTo = si
+                        end
+                    end
+                end
+            end
+            if matchedFrom and not matchedTo then
+                for si, st in ipairs(route.stops) do
+                    if si ~= matchedFrom and st and st[3] == ti and st[4] and st[5] then
+                        local dx, dy = st[4] - tx, st[5] - ty
+                        if (dx * dx + dy * dy) <= maxDistSq then
+                            matchedTo = si
+                            break
+                        end
+                    end
+                end
+            end
+            if matchedFrom and matchedTo then
+                local sFrom = route.stops[matchedFrom]
+                local departPhaseMs = tonumber(sFrom[2])
+                if departPhaseMs then
+                    local epSec = math.floor(((depTime * 1000) - departPhaseMs) / 1000 + 0.5)
+                    local res = Gossip:EvaluateSighting(rId, epSec, ageSec, oHash4, sKey, 3)
+                    if res == "ACCEPTED_VERIFIED" or res == "ACCEPTED_TENTATIVE" then
+                        rxCount = rxCount + 1
+                    end
+                end
+                break
+            end
+        end
+    end
+end
+
 function Gossip:GetStats()
     return {
         yellsLastHour = #yellTimestamps,
@@ -812,6 +918,7 @@ VF:RegisterGameEvent("PLAYER_LOGIN", function()
         C_ChatInfo.RegisterAddonMessagePrefix(PREFIX)
         C_ChatInfo.RegisterAddonMessagePrefix(POLESTAR_PREFIX)
         C_ChatInfo.RegisterAddonMessagePrefix(GLF_PREFIX)
+        C_ChatInfo.RegisterAddonMessagePrefix(DOCKWATCH_PREFIX)
     end
     C_Timer.After(12, function()
         Gossip:MaybeRequestStale()
@@ -825,6 +932,8 @@ VF:RegisterGameEvent("CHAT_MSG_ADDON", function(prefix, message, channel, sender
         pcall(HandlePolestarInbound, message, channel, sender)
     elseif prefix == GLF_PREFIX then
         pcall(HandleGuildLedgerInbound, message, channel, sender)
+    elseif prefix == DOCKWATCH_PREFIX then
+        pcall(HandleDockWatchInbound, message, channel, sender)
     end
 end)
 

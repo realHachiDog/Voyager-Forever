@@ -34,6 +34,7 @@ function Database:Init()
         showWorldMapButton    = true,
         showMinimapButton     = true,
         showTimetableOnLogin  = false,
+        skinElvUI             = true,
         showSeasonalEffects   = true,
         seasonalThemeOverride = "auto",
         enableP2PSync         = true,

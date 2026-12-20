@@ -861,6 +861,11 @@ local function ShowRowAgeTooltip(self)
     else
         GameTooltip:AddLine(L["AGE_TIP_UNTIMED"] or "", 0.72, 0.78, 0.86, true)
     end
+    if d.serviceId and VF.NavBridge and VF.NavBridge:IsAvailable() then
+        local _, provName = VF.NavBridge:GetProvider()
+        GameTooltip:AddLine(" ")
+        GameTooltip:AddLine(string.format(L["NAV_SHIFT_CLICK_TIP"] or "Shift-Click: Navigate to dock (%s)", provName or "Nav"), 0.40, 0.80, 1.0, false)
+    end
     GameTooltip:Show()
 end
 
@@ -875,8 +880,14 @@ local function GetOrCreateLocalRow(index)
     row:EnableMouse(true)
     row:SetScript("OnEnter", ShowRowAgeTooltip)
     row:SetScript("OnLeave", HideRowAgeTooltip)
-    row:SetScript("OnMouseUp", function(_, btn)
-        if btn == "RightButton" then Card:Hide() end
+    row:SetScript("OnMouseUp", function(self, btn)
+        if btn == "RightButton" then
+            Card:Hide()
+        elseif btn == "LeftButton" and IsShiftKeyDown and IsShiftKeyDown() and self._tipData and self._tipData.serviceId then
+            if VF.NavBridge and VF.NavBridge:IsAvailable() then
+                VF.NavBridge:NavigateToService(self._tipData.serviceId, self._tipData.side, self._tipData.to)
+            end
+        end
     end)
     row:SetBackdrop({
         bgFile   = "Interface\\Buttons\\WHITE8x8",
@@ -922,8 +933,14 @@ local function GetOrCreateAllEntry(index)
     row:EnableMouse(true)
     row:SetScript("OnEnter", ShowRowAgeTooltip)
     row:SetScript("OnLeave", HideRowAgeTooltip)
-    row:SetScript("OnMouseUp", function(_, btn)
-        if btn == "RightButton" then Card:Hide() end
+    row:SetScript("OnMouseUp", function(self, btn)
+        if btn == "RightButton" then
+            Card:Hide()
+        elseif btn == "LeftButton" and IsShiftKeyDown and IsShiftKeyDown() and self._tipData and self._tipData.serviceId then
+            if VF.NavBridge and VF.NavBridge:IsAvailable() then
+                VF.NavBridge:NavigateToService(self._tipData.serviceId, self._tipData.side, self._tipData.to)
+            end
+        end
     end)
     row.bg = row:CreateTexture(nil, "BACKGROUND")
     row.bg:SetAllPoints()
@@ -1040,10 +1057,13 @@ local function RefreshAllMode(onlyFavorites)
                 local isOnBoard = VF.Transit and (VF.Transit.activeRideServiceId == tr.id)
                 local arrSec, depSec, isTimed, tier, bestRouteId, ageSec = VF.Transit:GetNextArrival(tr.id, d.side)
                 row._tipData = {
-                    title   = string.format("%s %s %s", d.from, VF.ARROW_ICON_GOLD, d.to),
-                    isTimed = isTimed,
-                    ageSec  = ageSec,
-                    tier    = tier,
+                    title     = string.format("%s %s %s", d.from, VF.ARROW_ICON_GOLD, d.to),
+                    isTimed   = isTimed,
+                    ageSec    = ageSec,
+                    tier      = tier,
+                    serviceId = tr.id,
+                    side      = d.side,
+                    to        = d.to,
                 }
 
                 local trackTag = ""
@@ -1160,10 +1180,13 @@ function Card:Refresh()
         end
         row.routeTitle:SetText(string.format("|cffE5B842%s|r %s |cffFFFFFF%s|r%s", kindLabel, VF.ARROW_ICON, item.to or "", trackTag))
         row._tipData = {
-            title   = string.format("%s %s %s", item.from or kindLabel, VF.ARROW_ICON_GOLD, item.to or ""),
-            isTimed = item.isTimed,
-            ageSec  = item.ageSec,
-            tier    = item.trustTier or item.tier,
+            title     = string.format("%s %s %s", item.from or kindLabel, VF.ARROW_ICON_GOLD, item.to or ""),
+            isTimed   = item.isTimed,
+            ageSec    = item.ageSec,
+            tier      = item.trustTier or item.tier,
+            serviceId = item.id,
+            side      = item.side,
+            to        = item.to,
         }
 
         if item.isTimed then
@@ -1429,6 +1452,8 @@ local SETTING_SECTIONS = {
             { key = "showMinimapButton",    labelKey = "SET_MINIMAP_BTN",    tipKey = "SET_MINIMAP_BTN_TIP",    default = true,
               onChange = function(v) if minimapBtn then if v then minimapBtn:Show() else minimapBtn:Hide() end end end },
             { key = "showTimetableOnLogin", labelKey = "SET_SHOW_ON_LOGIN",  tipKey = "SET_SHOW_ON_LOGIN_TIP",  default = false },
+            { key = "skinElvUI",            labelKey = "SET_ELVUI_SKIN",     tipKey = "SET_ELVUI_SKIN_TIP",     default = true,
+              onChange = function(v) if v and VF.ElvUISkin and VF.ElvUISkin.ApplyAll then VF.ElvUISkin:ApplyAll() end end },
         },
     },
     {

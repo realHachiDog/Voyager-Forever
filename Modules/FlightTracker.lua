@@ -103,6 +103,50 @@ local function FlightKey(fromName, toName)
     return fs .. "->" .. ts
 end
 
+local function IsInFlightActive()
+    if C_AddOns and C_AddOns.IsAddOnLoaded then
+        if C_AddOns.IsAddOnLoaded("InFlight") then return true end
+    end
+    return rawget(_G, "InFlight") ~= nil
+end
+
+local function LookupInFlightDuration(fromName, toName)
+    local db = rawget(_G, "InFlightDB")
+    if type(db) ~= "table" then return nil end
+    local faction = UnitFactionGroup and UnitFactionGroup("player")
+    if not faction then return nil end
+    local _, fs = NormName(fromName)
+    local _, ts = NormName(toName)
+    if fs == "" or ts == "" then return nil end
+
+    local roots = {
+        db.global and db.global[faction],
+        db.profiles and db.profiles[faction],
+        db[faction],
+    }
+    for i = 1, 3 do
+        local fTbl = roots[i]
+        if type(fTbl) == "table" then
+            for fk, dests in pairs(fTbl) do
+                if type(fk) == "string" and type(dests) == "table" then
+                    local _, fkShort = NormName(fk)
+                    if fkShort == fs then
+                        for tk, val in pairs(dests) do
+                            if type(tk) == "string" and type(val) == "number" and val >= 5 and val <= 1800 then
+                                local _, tkShort = NormName(tk)
+                                if tkShort == ts then
+                                    return math.floor(val + 0.5)
+                                end
+                            end
+                        end
+                    end
+                end
+            end
+        end
+    end
+    return nil
+end
+
 -- Returns: durationSec (number|nil), isExact (boolean)
 function Flight:EstimateDuration(fromName, toName, fromId, toId)
     -- 1. Check exact self-learned duration in Account-wide SavedVariables
@@ -110,6 +154,14 @@ function Flight:EstimateDuration(fromName, toName, fromId, toId)
         local learned = VF.db and VF.db.flightTimes and VF.db.flightTimes[FlightKey(fromName, toName)]
         if type(learned) == "number" and learned >= 5 then
             return learned, true
+        end
+    end
+
+    -- 1b. Read-only fallback to InFlightDB learned flight durations if available
+    if fromName and toName and fromName ~= "" and toName ~= "" then
+        local inFlightDur = LookupInFlightDuration(fromName, toName)
+        if inFlightDur then
+            return inFlightDur, true
         end
     end
 
@@ -219,6 +271,14 @@ local function UpdateActiveFlight()
         if not activeFlight.airborne then
             activeFlight.airborne = true
             activeFlight.startTime = now
+            if IsInFlightActive() and VF.TimerBar and VF.TimerBar.Hide then
+                VF.TimerBar:Hide()
+            end
+        end
+        if IsInFlightActive() then
+            -- Yield the flight bar to InFlight (or Quartz+InFlight) to avoid duplicate bars,
+            -- while still learning the exact duration on landing and playing flightLandingSound.
+            return
         end
         local elapsed = now - activeFlight.startTime
         local dur = activeFlight.duration
