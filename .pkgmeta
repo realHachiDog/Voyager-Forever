@@ -16,3 +16,4 @@ ignore:
   - docs
   - README.md
   - VF-Logo*.png
+  - z_asset
