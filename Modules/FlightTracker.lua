@@ -103,7 +103,13 @@ local function FlightKey(fromName, toName)
     return fs .. "->" .. ts
 end
 
+local function IsInFlightCompatEnabled()
+    local s = VF.db and VF.db.settings
+    return not (s and s.enableInFlightCompat == false)
+end
+
 local function IsInFlightActive()
+    if not IsInFlightCompatEnabled() then return false end
     if C_AddOns and C_AddOns.IsAddOnLoaded then
         if C_AddOns.IsAddOnLoaded("InFlight") then return true end
     end
@@ -158,7 +164,7 @@ function Flight:EstimateDuration(fromName, toName, fromId, toId)
     end
 
     -- 1b. Read-only fallback to InFlightDB learned flight durations if available
-    if fromName and toName and fromName ~= "" and toName ~= "" then
+    if IsInFlightCompatEnabled() and fromName and toName and fromName ~= "" and toName ~= "" then
         local inFlightDur = LookupInFlightDuration(fromName, toName)
         if inFlightDur then
             return inFlightDur, true

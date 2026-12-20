@@ -5,7 +5,7 @@
 ## Version: 1.0.3
 ## X-Wago-ID: aND92Y6o
 ## SavedVariables: VoyagerForeverDB
-## OptionalDeps: OpenMap, GuildLedgerForever, Quartz, Polestar, Polestar_Nav, InFlight, ElvUI, Tukui
+## OptionalDeps: OpenMap, GuildLedgerForever, Quartz, Polestar, Polestar_Nav, InFlight, ElvUI, Tukui, Titan, ChocolateBar, Bazooka, Leatrix_Maps, Mapster
 
 Locales\enUS.lua
 Locales\huHU.lua
@@ -40,3 +40,4 @@ Modules\WorldMapPins.lua
 Modules\QuartzBridge.lua
 Modules\NavBridge.lua
 Modules\ElvUISkin.lua
+Modules\LDBBridge.lua

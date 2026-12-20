@@ -35,6 +35,8 @@ function Database:Init()
         showMinimapButton     = true,
         showTimetableOnLogin  = false,
         skinElvUI             = true,
+        enableInFlightCompat  = true,
+        enableNavClick        = true,
         showSeasonalEffects   = true,
         seasonalThemeOverride = "auto",
         enableP2PSync         = true,

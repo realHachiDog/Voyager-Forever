@@ -28,6 +28,9 @@ function Nav:GetProvider()
 end
 
 function Nav:IsAvailable()
+    if VF.db and VF.db.settings and VF.db.settings.enableNavClick == false then
+        return false
+    end
     return self:GetProvider() ~= nil
 end
 

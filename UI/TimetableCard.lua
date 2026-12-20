@@ -1437,8 +1437,6 @@ local SETTING_SECTIONS = {
             { key = "showFlightTimer",      labelKey = "SET_FLIGHT_TIMER",   tipKey = "SET_FLIGHT_TIMER_TIP",   default = true,
               onChange = function(v) if not v and VF.TimerBar and UnitOnTaxi and UnitOnTaxi("player") then VF.TimerBar:Hide() end end },
             { key = "showFlightTooltip",    labelKey = "SET_FLIGHT_TOOLTIP", tipKey = "SET_FLIGHT_TOOLTIP_TIP", default = true },
-            { key = "useQuartzBars",        labelKey = "SET_QUARTZ_BARS",    tipKey = "SET_QUARTZ_BARS_TIP",    default = true,
-              onChange = function(v) if not v and VF.QuartzBridge then VF.QuartzBridge:ClearAll() end end },
             { key = "showFavoritesHUD",     labelKey = "SET_FAV_HUD",        tipKey = "SET_FAV_HUD_TIP",        default = false,
               onChange = function() if VF.FavoritesHUD and VF.FavoritesHUD.Refresh then VF.FavoritesHUD:Refresh() end end },
         },
@@ -1452,8 +1450,6 @@ local SETTING_SECTIONS = {
             { key = "showMinimapButton",    labelKey = "SET_MINIMAP_BTN",    tipKey = "SET_MINIMAP_BTN_TIP",    default = true,
               onChange = function(v) if minimapBtn then if v then minimapBtn:Show() else minimapBtn:Hide() end end end },
             { key = "showTimetableOnLogin", labelKey = "SET_SHOW_ON_LOGIN",  tipKey = "SET_SHOW_ON_LOGIN_TIP",  default = false },
-            { key = "skinElvUI",            labelKey = "SET_ELVUI_SKIN",     tipKey = "SET_ELVUI_SKIN_TIP",     default = true,
-              onChange = function(v) if v and VF.ElvUISkin and VF.ElvUISkin.ApplyAll then VF.ElvUISkin:ApplyAll() end end },
         },
     },
     {
@@ -1465,6 +1461,18 @@ local SETTING_SECTIONS = {
             { key = "showOpenMapTooltips",   labelKey = "SET_OPENMAP_TOOLTIPS", tipKey = "SET_OPENMAP_TOOLTIPS_TIP", default = true },
             { key = "showMinimapPierBadges", labelKey = "SET_MINIMAP_PIERS",    tipKey = "SET_MINIMAP_PIERS_TIP",    default = true },
             { key = "showTramMinimapTracks", labelKey = "SET_TRAM_MINIMAP",     tipKey = "SET_TRAM_MINIMAP_TIP",     default = true },
+        },
+    },
+    {
+        col = 2,
+        titleKey = "SET_SEC_INTEGRATIONS",
+        items = {
+            { key = "useQuartzBars",        labelKey = "SET_QUARTZ_BARS",     tipKey = "SET_QUARTZ_BARS_TIP",     default = true,
+              onChange = function(v) if not v and VF.QuartzBridge then VF.QuartzBridge:ClearAll() end end },
+            { key = "skinElvUI",            labelKey = "SET_ELVUI_SKIN",      tipKey = "SET_ELVUI_SKIN_TIP",      default = true,
+              onChange = function(v) if v and VF.ElvUISkin and VF.ElvUISkin.ApplyAll then VF.ElvUISkin:ApplyAll() end end },
+            { key = "enableInFlightCompat", labelKey = "SET_INFLIGHT_COMPAT", tipKey = "SET_INFLIGHT_COMPAT_TIP", default = true },
+            { key = "enableNavClick",       labelKey = "SET_NAV_CLICK",       tipKey = "SET_NAV_CLICK_TIP",       default = true },
         },
     },
     {
@@ -2164,7 +2172,8 @@ local function CreateSettingsFrame()
     sub:SetText("|cff94A3B8" .. (L["SET_SUBTITLE"] or "") .. "|r")
 
     local catBottomY = PopulateCategorizedSettings(f, settingsChecks, -62, 16, 324, 288, 28, 24, "GameFontHighlightSmall")
-    PopulateSeasonalSection(f, settingsChecks, catBottomY + 2, 16, 596, 24, "GameFontHighlightSmall", "GameFontNormalSmall")
+    local seasonalBottomY = PopulateSeasonalSection(f, settingsChecks, catBottomY + 2, 16, 596, 24, "GameFontHighlightSmall", "GameFontNormalSmall")
+    f:SetHeight(math.max(588, math.ceil(-seasonalBottomY + 128)))
 
     local botDiv = f:CreateTexture(nil, "ARTWORK")
     botDiv:SetHeight(GetCrispEdgeSize(f))

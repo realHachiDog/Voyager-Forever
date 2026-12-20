@@ -9,8 +9,21 @@ local Pins = VF.WorldMapPins
 local pinPool = {}
 local activePins = {}
 local mapHooked = false
+local canvasHooked = false
+local scaleHooked = false
 local hoveredPin = nil
 local hoverTicker = nil
+
+local function GetCanvasScale()
+    local sc = WorldMapFrame and WorldMapFrame.ScrollContainer
+    if sc and sc.GetCanvasScale then
+        local ok, s = pcall(sc.GetCanvasScale, sc)
+        if ok and type(s) == "number" and s > 0 then
+            return math.max(0.5, math.min(4.0, s))
+        end
+    end
+    return 1
+end
 
 local function UpdatePinTooltip(pin)
     if not pin or not pin._dock or not GameTooltip:IsOwned(pin) then
@@ -101,6 +114,10 @@ local function GetOrCreatePin(parent, index)
         GameTooltip:Hide()
     end)
     b:SetScript("OnClick", function(self)
+        if IsShiftKeyDown and IsShiftKeyDown() and self._dock and VF.NavBridge and VF.NavBridge:IsAvailable() then
+            VF.NavBridge:NavigateToService(self._dock.serviceId, self._dock.side, self._dock.to)
+            return
+        end
         if self._dock and self._dock.destMapId and WorldMapFrame and WorldMapFrame.SetMapID then
             WorldMapFrame:SetMapID(self._dock.destMapId)
         end
@@ -143,8 +160,23 @@ function Pins:Refresh()
     if not mapID then return end
     local canvas = WorldMapFrame:GetCanvas()
     if not canvas then return end
+    if not canvasHooked then
+        canvasHooked = true
+        canvas:HookScript("OnSizeChanged", function()
+            if WorldMapFrame and WorldMapFrame:IsShown() then Pins:Refresh() end
+        end)
+    end
+    if not scaleHooked and WorldMapFrame.ScrollContainer and WorldMapFrame.ScrollContainer.OnCanvasScaleChanged then
+        scaleHooked = true
+        hooksecurefunc(WorldMapFrame.ScrollContainer, "OnCanvasScaleChanged", function()
+            if WorldMapFrame and WorldMapFrame:IsShown() then Pins:Refresh() end
+        end)
+    end
     local cw, ch = canvas:GetWidth(), canvas:GetHeight()
     if not cw or not ch or cw <= 0 or ch <= 0 then return end
+
+    local invScale = 1 / GetCanvasScale()
+    local pinLevel = math.max(2350, (canvas:GetFrameLevel() or 10) + 50)
 
     local idx = 0
     for _, tr in ipairs((VF.Data and VF.Data.Transports) or {}) do
@@ -176,6 +208,8 @@ function Pins:Refresh()
                     pin.icon:SetTexture(fallbackTex)
                     pin.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
                 end
+                pin:SetScale(invScale)
+                pin:SetFrameLevel(pinLevel)
                 pin:ClearAllPoints()
                 pin:SetPoint("CENTER", canvas, "TOPLEFT", sd.x * cw, -sd.y * ch)
                 pin:Show()
@@ -199,6 +233,8 @@ local function PlaceWorldMapButton()
     end
     worldMapBtn:Show()
     local viewport = WorldMapFrame.ScrollContainer or WorldMapFrame
+    worldMapBtn:SetFrameStrata(WorldMapFrame:GetFrameStrata() or "HIGH")
+    worldMapBtn:SetFrameLevel((viewport:GetFrameLevel() or 10) + 35)
     local gatherLiteBtn = _G.GatherLiteWorldmapButton
     worldMapBtn:ClearAllPoints()
     if gatherLiteBtn and gatherLiteBtn:IsShown() then
