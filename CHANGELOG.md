@@ -1,3 +1,25 @@
+### Voyager: Forever — v1.0.4
+
+- **New — Quartz (Quartz3) Display Integration (`Modules\QuartzBridge.lua`):**
+  - Renders boat, zeppelin, airship, Deeprun Tram, and dock countdowns as **Quartz Mirror** bars (with matching status colors and a localized `[Boarding]` title tag) and displays Flight Master durations on the **Quartz Player** cast bar (`Flight:BeginFlight`), automatically suppressing Voyager's own timer bar while keeping untimed routes and World Refresh warnings on the built-in bar.
+  - Added a Quartz-styled **Deeprun Tram Platform Status Pill** (`VoyagerQuartzTramPill`) that matches Quartz's statusbar texture, font, scale, alpha, and grow direction.
+- **New — Optional Addon Integrations (Zero Bundled Libraries):**
+  - **LibDataBroker (`Modules\LDBBridge.lua`):** Live next-departure/active-ride text and hover timetable tooltip for Titan Panel, ChocolateBar, Bazooka, ElvUI DataTexts, and other LDB displays.
+  - **Dock Navigation Bridge (`Modules\NavBridge.lua`):** `Shift-Click` on Timetable Card rows or World Map dock pins sets a dock waypoint via **GuildLedger_Nav** (`GuildLedgerAPI`) or **Polestar_Nav** (Blizzard User Waypoint).
+  - **InFlight Cooperation (`Modules\FlightTracker.lua`):** Read-only `InFlightDB` flight duration lookup and automatic flight bar yielding when `InFlight` is active (preventing duplicate flight bars while keeping exact landing-time learning and landing sound alerts).
+  - **ElvUI / Tukui Skinning (`Modules\ElvUISkin.lua`):** Optional runtime backdrop, border, and status bar texture matching across Voyager frames.
+  - **Leatrix Maps & Mapster Compatibility (`Modules\WorldMapPins.lua`):** Canvas resize/zoom hooks, inverse-scale pin compensation, dynamic frame strata/level matching, and `Shift-Click` navigation synergy.
+- **New — Low-Trust DockWatch Passive Harvester (`Core\GossipEngine.lua`):**
+  - Silently harvests same-realm `DockWatch2` departure reports at strict **Tier 3** trust (never relayed into `VYF1`; 1 report = tentative on empty routes, 2+ witnesses cross-corroborate within `±5s` phase tolerance).
+- **New — Addon Integrations Settings Section & Auto-Sized Settings Window (`UI\TimetableCard.lua`):**
+  - Rebalanced the two-column Settings layout with dynamic frame height (fixing footer overlap) and added per-integration toggles (`useQuartzBars`, `skinElvUI`, `enableInFlightCompat`, `enableNavClick`).
+  - Updated all **11 supported languages** (`enUS`, `huHU`, `deDE`, `frFR`, `esES`, `itIT`, `ptBR`, `ruRU`, `koKR`, `zhCN`, `zhTW`) at exact `167/167` key parity.
+- **Bug Fix — Deeprun Tram Track Calibration & Countdown Speed (`Core\TransitEngine.lua`):**
+  - Added `TRAM_SISTER_ROUTE` fallback in `soonest()` so expiring or missing sightings on one track never lock both tracks to Track 1.
+  - Fixed Deeprun Tram ride duration from `73.6s` to the exact `58.63s` travel time (`totalDuration = 59`) so countdowns tick at exact 1:1 real seconds on both Voyager's timer bar and Quartz.
+
+---
+
 ### Voyager: Forever — v1.0.3
 
 - **New — Year-Round Interactive Pixel-Art Seasonal Decorations (`UI\SeasonalFX.lua`):**
