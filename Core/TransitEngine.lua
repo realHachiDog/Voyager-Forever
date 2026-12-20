@@ -160,6 +160,11 @@ end
 
 local SIDES = { a = "a", b = "b", top = "a", bottom = "b" }
 
+local TRAM_SISTER_ROUTE = {
+    ["tram-176080"] = "tram-176082",
+    ["tram-176082"] = "tram-176080",
+}
+
 local function soonest(s, side, nowMs, preOverride)
     local from = SIDES[side] or "a"
     local preSec = (preOverride ~= nil) and preOverride or (s.pre or 0)
@@ -170,6 +175,9 @@ local function soonest(s, side, nowMs, preOverride)
         local rId = part.route
         local route = routes and routes[rId]
         local anchor = route and VF.Database and VF.Database:GetSighting(rId)
+        if (not anchor or not anchor.epochMs) and TRAM_SISTER_ROUTE[rId] and VF.Database then
+            anchor = VF.Database:GetSighting(TRAM_SISTER_ROUTE[rId])
+        end
         if anchor and anchor.epochMs then
             local phase = (t - anchor.epochMs) % route.period
             for _, i in ipairs(part[from] or {}) do
@@ -1119,6 +1127,7 @@ function Transit:UpdateLoop()
                                         remainingSec = isTimed and (arrSec or 0) or rideTotal,
                                         totalDuration = math.max(rideTotal, isTimed and (arrSec or 0) or rideTotal),
                                         isRiding = true,
+                                        noSchedule = (not isTimed) or nil, -- Quartz bridge: keep untimed rides on the native bar
                                     })
                                 end
                                 break

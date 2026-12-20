@@ -1414,6 +1414,8 @@ local SETTING_SECTIONS = {
             { key = "showFlightTimer",      labelKey = "SET_FLIGHT_TIMER",   tipKey = "SET_FLIGHT_TIMER_TIP",   default = true,
               onChange = function(v) if not v and VF.TimerBar and UnitOnTaxi and UnitOnTaxi("player") then VF.TimerBar:Hide() end end },
             { key = "showFlightTooltip",    labelKey = "SET_FLIGHT_TOOLTIP", tipKey = "SET_FLIGHT_TOOLTIP_TIP", default = true },
+            { key = "useQuartzBars",        labelKey = "SET_QUARTZ_BARS",    tipKey = "SET_QUARTZ_BARS_TIP",    default = true,
+              onChange = function(v) if not v and VF.QuartzBridge then VF.QuartzBridge:ClearAll() end end },
             { key = "showFavoritesHUD",     labelKey = "SET_FAV_HUD",        tipKey = "SET_FAV_HUD_TIP",        default = false,
               onChange = function() if VF.FavoritesHUD and VF.FavoritesHUD.Refresh then VF.FavoritesHUD:Refresh() end end },
         },

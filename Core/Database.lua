@@ -25,6 +25,7 @@ function Database:Init()
         showTramPlatformPill  = true,
         showFlightTimer       = true,
         showFlightTooltip     = true,
+        useQuartzBars         = true,
         showFavoritesHUD      = false,
         showWorldMapPins      = true,
         showOpenMapTooltips   = true,

@@ -5,7 +5,7 @@
 ## Version: 1.0.3
 ## X-Wago-ID: aND92Y6o
 ## SavedVariables: VoyagerForeverDB
-## OptionalDeps: OpenMap, GuildLedgerForever
+## OptionalDeps: OpenMap, GuildLedgerForever, Quartz
 
 Locales\enUS.lua
 Locales\huHU.lua
@@ -37,3 +37,4 @@ UI\TransitTimerBar.lua
 Modules\FlightTracker.lua
 Modules\OpenMapBridge.lua
 Modules\WorldMapPins.lua
+Modules\QuartzBridge.lua

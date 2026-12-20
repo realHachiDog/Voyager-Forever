@@ -243,6 +243,8 @@ local function UpdateActiveFlight()
                 totalDuration = dur or 120,
                 progress = progress,
                 isRiding = true,
+                destName = shortDest,
+                isUnknownDuration = not (dur and dur > 0),
             })
         end
     else
