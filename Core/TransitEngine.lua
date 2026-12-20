@@ -653,7 +653,7 @@ function Transit:GetDocksAtPlayer(maxDistance)
             serviceId = "tram-stormwind-ironforge", kind = "tram", side = side,
             stationName = (side == "a") and "Stormwind" or "Ironforge",
             destinationName = (side == "a") and "Ironforge" or "Stormwind",
-            waitSec = 59, rideSec = 74, isPierZone = true,
+            waitSec = 59, rideSec = 59, isPierZone = true,
         } }
     end
 
@@ -926,7 +926,7 @@ function Transit:CheckTramRide(ux, uy, uz)
         local progress = goingToIF
             and math.min(1.0, math.max(0.0, (2510.5 - uy) / trackLength))
             or  math.min(1.0, math.max(0.0, (uy - 28.2) / trackLength))
-        local remSec = math.max(1, math.floor((1.0 - progress) * 73.6))
+        local remSec = math.max(1, math.floor((1.0 - progress) * 58.63 + 0.5))
 
         if not self.tramCalibrated and progress > 0.05 and progress < 0.95 then
             self.tramCalibrated = true
@@ -963,7 +963,7 @@ function Transit:CheckTramRide(ux, uy, uz)
             if VF.TimerBar and VF.TimerBar.Update then
                 VF.TimerBar:Update({
                     kind = "tram", title = VF.L["KIND_TRAM"] .. " " .. VF.ARROW_ICON .. " " .. destName,
-                    caption = VF:FormatTime(remSec), remainingSec = remSec, totalDuration = 74,
+                    caption = VF:FormatTime(remSec), remainingSec = remSec, totalDuration = 59,
                     progress = progress, isRiding = true,
                 })
             end
