@@ -1,11 +1,11 @@
 name: Bug Report
-description: Report a bug, timer mismatch, integration conflict, or Lua error in Voyager: Forever.
+description: "Report a bug, timer mismatch, integration conflict, or Lua error in Voyager: Forever."
 labels: ["bug"]
 body:
   - type: input
     id: version
     attributes:
-      label: Voyager: Forever Version
+      label: "Voyager: Forever Version"
       placeholder: e.g. 1.0.4
     validations:
       required: true

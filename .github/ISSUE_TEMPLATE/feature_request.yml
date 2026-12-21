@@ -1,5 +1,5 @@
 name: Feature / Integration / Translation Request
-description: Suggest a new feature, addon integration, or localization improvement for Voyager: Forever.
+description: "Suggest a new feature, addon integration, or localization improvement for Voyager: Forever."
 labels: ["enhancement"]
 body:
   - type: dropdown
@@ -27,6 +27,6 @@ body:
     id: motivation
     attributes:
       label: Why would this be helpful?
-      description: Share the use case or player benefit (remember Voyager: Forever maintains a zero external libraries policy).
+      description: "Share the use case or player benefit (remember Voyager: Forever maintains a zero external libraries policy)."
     validations:
       required: false
