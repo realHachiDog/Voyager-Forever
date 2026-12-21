@@ -1,0 +1,78 @@
+name: Bug Report
+description: Report a bug, timer mismatch, integration conflict, or Lua error in Voyager: Forever.
+labels: ["bug"]
+body:
+  - type: input
+    id: version
+    attributes:
+      label: Voyager: Forever Version
+      placeholder: e.g. 1.0.4
+    validations:
+      required: true
+
+  - type: input
+    id: client
+    attributes:
+      label: Game Client / Interface
+      value: "WoW: Forever (16001)"
+    validations:
+      required: true
+
+  - type: dropdown
+    id: area
+    attributes:
+      label: Affected Area
+      options:
+        - Boat / Zeppelin Timers
+        - Deeprun Tram
+        - Flight Master ETA
+        - World Map / Minimap Pins
+        - Quartz Integration
+        - Settings UI
+        - Localization
+        - P2P / Passive Sync
+        - Other
+    validations:
+      required: true
+
+  - type: checkboxes
+    id: integrations
+    attributes:
+      label: Active Optional Integrations
+      options:
+        - label: Quartz
+        - label: ElvUI / Tukui
+        - label: InFlight
+        - label: GuildLedger_Nav
+        - label: Polestar
+        - label: Leatrix Maps / Mapster
+        - label: LDB Display (Titan Panel / ChocolateBar / Bazooka)
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to Reproduce
+      description: Clear steps to reproduce the issue.
+      placeholder: |
+        1. Travel to ...
+        2. Enable / disable ...
+        3. Observe ...
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected_actual
+    attributes:
+      label: Expected vs. Actual Behavior
+      placeholder: What you expected to happen, and what happened instead.
+    validations:
+      required: true
+
+  - type: textarea
+    id: lua_error
+    attributes:
+      label: Lua Error / BugSack Trace (if any)
+      description: Paste any Lua error message or stack trace here.
+      render: lua
+    validations:
+      required: false

@@ -15,5 +15,8 @@ ignore:
   - Docs
   - docs
   - README.md
+  - CODE_OF_CONDUCT.md
+  - CONTRIBUTING.md
+  - SECURITY.md
   - VF-Logo*.png
   - z_asset

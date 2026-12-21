@@ -1,0 +1,32 @@
+name: Feature / Integration / Translation Request
+description: Suggest a new feature, addon integration, or localization improvement for Voyager: Forever.
+labels: ["enhancement"]
+body:
+  - type: dropdown
+    id: category
+    attributes:
+      label: Category
+      options:
+        - New Feature
+        - Addon Integration
+        - Localization / Translation
+        - UI / Usability Improvement
+        - Other
+    validations:
+      required: true
+
+  - type: textarea
+    id: summary
+    attributes:
+      label: Description
+      description: Describe the feature, integration, or translation change you would like to see.
+    validations:
+      required: true
+
+  - type: textarea
+    id: motivation
+    attributes:
+      label: Why would this be helpful?
+      description: Share the use case or player benefit (remember Voyager: Forever maintains a zero external libraries policy).
+    validations:
+      required: false
