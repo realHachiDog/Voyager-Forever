@@ -307,19 +307,25 @@ SlashCmdList["VOYAGERFOREVER"] = function(msg)
             VF.Onboarding:Show()
         end
     elseif cmd == "status" then
-        local count, fresh, stale = 0, 0, 0
+        local count, fresh, stale, old = 0, 0, 0, 0
         local now = GetServerTime()
         local sightings = VF.Database and VF.Database:GetSightingsTable() or {}
         for _, s in pairs(sightings) do
             local age = now - (s.seenAt or 0)
-            if age <= 7200 then
+            if age <= 21600 then
                 count = count + 1
-                if age <= 2700 then fresh = fresh + 1 else stale = stale + 1 end
+                if age <= 2700 then
+                    fresh = fresh + 1
+                elseif age <= 7200 then
+                    stale = stale + 1
+                else
+                    old = old + 1
+                end
             end
         end
         local stats = (VF.Gossip and VF.Gossip.GetStats and VF.Gossip:GetStats()) or {}
-        VF:Print(string.format("v%s | Ruleset: %s | Routes: %d (%d fresh, %d stale) | YELLs/1h: %d/%d | RX: %d",
-            VF.version, VF:GetRulesetKey(), count, fresh, stale,
+        VF:Print(string.format("v%s | Ruleset: %s | Routes: %d (%d fresh, %d stale, %d rough) | YELLs/1h: %d/%d | RX: %d",
+            VF.version, VF:GetRulesetKey(), count, fresh, stale, old,
             stats.yellsLastHour or 0, stats.yellHourlyMax or 6, stats.rxCount or 0))
     elseif cmd == "drift" then
         if VF.Transit and VF.Transit.PrintDriftReport then

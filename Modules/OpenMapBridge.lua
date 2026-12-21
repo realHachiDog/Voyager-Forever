@@ -60,7 +60,9 @@ local function BuildCountdownLine(tr, side)
         else
             caption = "|cff66CCFF" .. string.format(VF.L["ARRIVES_DEPARTS_FMT"], VF:FormatTime(arrSec), VF:FormatTime(depSec or arrSec)) .. "|r"
         end
-        if ageSec and ageSec >= 2700 then
+        if ageSec and ageSec >= 7200 then
+            caption = caption .. " |cffF87171(" .. math.max(2, math.floor(ageSec / 3600)) .. "h)|r"
+        elseif ageSec and ageSec >= 2700 then
             caption = caption .. " |cffF6AD55(" .. math.floor(ageSec / 60) .. "m)|r"
         end
         return caption

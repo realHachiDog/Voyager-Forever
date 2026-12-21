@@ -46,6 +46,8 @@ local function UpdatePinTooltip(pin)
             local mins = math.floor(ageSec / 60)
             if mins < 1 then
                 GameTooltip:AddLine("|cff68D391" .. L["AGE_JUST_NOW"] .. "|r")
+            elseif ageSec >= 7200 then
+                GameTooltip:AddLine("|cffF87171" .. string.format(L["AGE_VERY_OLD_FMT"] or "Rough (~%dh ago)", math.max(2, math.floor(ageSec / 3600))) .. "|r")
             elseif ageSec >= 2700 then
                 GameTooltip:AddLine("|cffF6AD55" .. string.format(L["AGE_STALE_FMT"], mins) .. "|r")
             else

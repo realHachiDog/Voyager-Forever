@@ -6,7 +6,7 @@ VF.Database = {}
 local Database = VF.Database
 
 local MAX_GOSSIP_SEEN = 300
-local MAX_SIGHTING_AGE = 7200 -- 2 hours hard TTL
+local MAX_SIGHTING_AGE = 21600 -- 6 hours local retention (P2P relay stays capped at 2h)
 
 function Database:Init()
     VoyagerForeverDB = VoyagerForeverDB or {}

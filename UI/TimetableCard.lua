@@ -40,7 +40,10 @@ local function FormatAgeBadge(ageSec, isStale)
     local mins = math.floor(ageSec / 60)
     if mins < 1 then
         return "|cff38D975" .. L["AGE_JUST_NOW"] .. "|r"
-    elseif isStale then
+    elseif ageSec >= 7200 then
+        local hrs = math.max(2, math.floor(ageSec / 3600))
+        return "|cffF87171" .. string.format(L["AGE_VERY_OLD_FMT"] or "Rough (~%dh ago)", hrs) .. "|r"
+    elseif isStale or ageSec >= 2700 then
         return "|cffF6AD55" .. string.format(L["AGE_STALE_FMT"], mins) .. "|r"
     else
         return "|cff68D391" .. string.format(L["AGE_FRESH_FMT"], mins) .. "|r"
@@ -845,14 +848,25 @@ local function ShowRowAgeTooltip(self)
     GameTooltip:SetText("|cffE5B842" .. (d.title or "") .. "|r", 1, 1, 1)
     if d.isTimed and d.ageSec then
         local mins = math.floor(d.ageSec / 60)
-        local ageLabel = (mins < 1 and L["AGE_JUST_NOW"])
-            or (d.ageSec >= 2700 and string.format(L["AGE_STALE_FMT"], mins) or string.format(L["AGE_FRESH_FMT"], mins))
         local tierLabel = (d.tier == 1 and L["TIER_LOCAL"]) or (d.tier == 2 and L["TIER_TRUSTED"]) or L["TIER_PUBLIC"]
-        local ageColor = (d.ageSec >= 2700) and "|cffF6AD55" or "|cff38D975"
+        local ageLabel, ageColor
+        if d.ageSec >= 7200 then
+            local hrs = math.max(2, math.floor(d.ageSec / 3600))
+            ageLabel = string.format(L["AGE_VERY_OLD_FMT"] or "Rough (~%dh ago)", hrs)
+            ageColor = "|cffF87171"
+        elseif d.ageSec >= 2700 then
+            ageLabel = string.format(L["AGE_STALE_FMT"], mins)
+            ageColor = "|cffF6AD55"
+        else
+            ageLabel = (mins < 1 and L["AGE_JUST_NOW"]) or string.format(L["AGE_FRESH_FMT"], mins)
+            ageColor = "|cff38D975"
+        end
         GameTooltip:AddLine(string.format("%s%s|r  |cff94A3B8(%s)|r", ageColor, ageLabel, tierLabel))
         GameTooltip:AddLine(" ")
         GameTooltip:AddLine("|cffE5B842" .. (L["AGE_TIP_TITLE"] or "Measurement Age & Accuracy") .. "|r")
-        if d.ageSec >= 2700 then
+        if d.ageSec >= 7200 then
+            GameTooltip:AddLine(L["AGE_TIP_VERY_OLD"] or "", 0.97, 0.44, 0.44, true)
+        elseif d.ageSec >= 2700 then
             GameTooltip:AddLine(L["AGE_TIP_STALE"] or "", 0.96, 0.72, 0.40, true)
         else
             GameTooltip:AddLine(L["AGE_TIP_FRESH"] or "", 0.45, 0.90, 0.60, true)
@@ -1076,7 +1090,12 @@ local function RefreshAllMode(onlyFavorites)
                 if isOnBoard then
                     row.rightFS:SetText("|cff66CCFF" .. L["STATUS_ONBOARD"] .. "|r")
                 elseif isTimed and arrSec ~= nil then
-                    local ageTag = (ageSec and ageSec >= 2700) and (" |cffF6AD55(" .. math.floor(ageSec / 60) .. "m)|r") or ""
+                    local ageTag = ""
+                    if ageSec and ageSec >= 7200 then
+                        ageTag = " |cffF87171(" .. math.max(2, math.floor(ageSec / 3600)) .. "h)|r"
+                    elseif ageSec and ageSec >= 2700 then
+                        ageTag = " |cffF6AD55(" .. math.floor(ageSec / 60) .. "m)|r"
+                    end
                     if arrSec == 0 then
                         row.rightFS:SetText("|cff38D975" .. string.format(L["DEPARTS_IN_FMT"], VF:FormatTime(depSec or 0)) .. "|r" .. ageTag)
                     else

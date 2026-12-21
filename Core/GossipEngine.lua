@@ -11,7 +11,8 @@ local Gossip = VF.Gossip
 
 local PREFIX            = VF.PREFIX or "VYF1"
 local MAX_FRAME_BYTES   = 230
-local MAX_AGE_SEC       = 7200  -- 2h hard TTL
+local MAX_AGE_SEC       = 7200  -- 2h hard TTL for P2P relay & verified hashing
+local LOCAL_MAX_AGE_SEC = 21600 -- 6h local rough-estimate retention (shown in red, never relayed)
 local FRESH_AGE_SEC     = 2700  -- 45m FRESH / Tier 1 decay
 local DRIFT_SNAP_AGE    = 1200  -- 20m silent drift-zeroing
 local PHASE_TOLERANCE   = 5     -- ±5s phase match = ALREADY_KNOWN
@@ -695,6 +696,14 @@ local function HandlePolestarInbound(message, channel, sender)
                             Gossip:QueueGuildDelta(rId, epSec, st, hashes)
                         end
                     end
+                elseif ageSec <= LOCAL_MAX_AGE_SEC then
+                    local existing = VF.Database and VF.Database:GetSighting(rId)
+                    if (not existing) or (seenSec > (existing.seenAt or 0)) then
+                        local epSec = math.floor(((seenSec * 1000) - phaseMs) / 1000 + 0.5)
+                        VF.Database:SaveSighting(rId, epSec * 1000, seenSec, 2, true, oHash4)
+                        VF:Emit("TIMETABLE_UPDATED", rId)
+                        anyAccepted = true
+                    end
                 end
             end
         end
@@ -912,6 +921,54 @@ function Gossip:GetStats()
     }
 end
 
+-- Read-only local import from PolestarDB.transit (never writes to Polestar, never relays into VYF1)
+local function ImportLocalPolestarDB()
+    if VF.db and VF.db.settings and VF.db.settings.enableExternalHarvest == false then return 0 end
+    local pdb = _G.PolestarDB
+    if type(pdb) ~= "table" or type(pdb.transit) ~= "table" then return 0 end
+
+    local keys = {
+        GetNormalizedRealmName and GetNormalizedRealmName() or nil,
+        GetRealmName and GetRealmName() or nil,
+        "?",
+    }
+    local realmTbl = nil
+    for _, k in ipairs(keys) do
+        if k and type(pdb.transit[k]) == "table" and next(pdb.transit[k]) ~= nil then
+            realmTbl = pdb.transit[k]
+            break
+        end
+    end
+    if not realmTbl then return 0 end
+
+    local routes = VF.Data and VF.Data.TransitRoutes
+    if type(routes) ~= "table" or not VF.Database then return 0 end
+
+    local nowServer = GetServerTime()
+    local imported = 0
+    for routeId, anchor in pairs(realmTbl) do
+        local route = routes[routeId]
+        if route and route.kind ~= "lift" and route.period and route.period > 0
+            and type(anchor) == "table"
+            and type(anchor.epoch) == "number"
+            and type(anchor.seen) == "number"
+        then
+            local ageSec = nowServer - anchor.seen
+            if ageSec >= 0 and ageSec <= LOCAL_MAX_AGE_SEC then
+                local existing = VF.Database:GetSighting(routeId)
+                if (not existing) or (anchor.seen > (existing.seenAt or 0)) then
+                    local tier = (anchor.source == "you") and 1 or 2
+                    local oHash4 = VF:Hash4("pslocal:" .. tostring(routeId))
+                    VF.Database:SaveSighting(routeId, anchor.epoch, anchor.seen, tier, true, oHash4)
+                    VF:Emit("TIMETABLE_UPDATED", routeId)
+                    imported = imported + 1
+                end
+            end
+        end
+    end
+    return imported
+end
+
 VF:RegisterGameEvent("PLAYER_LOGIN", function()
     BuildRouteCodes()
     if C_ChatInfo and C_ChatInfo.RegisterAddonMessagePrefix then
@@ -920,6 +977,10 @@ VF:RegisterGameEvent("PLAYER_LOGIN", function()
         C_ChatInfo.RegisterAddonMessagePrefix(GLF_PREFIX)
         C_ChatInfo.RegisterAddonMessagePrefix(DOCKWATCH_PREFIX)
     end
+    pcall(ImportLocalPolestarDB)
+    C_Timer.After(3, function()
+        pcall(ImportLocalPolestarDB)
+    end)
     C_Timer.After(12, function()
         Gossip:MaybeRequestStale()
     end)
