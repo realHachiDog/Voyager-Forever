@@ -796,6 +796,14 @@ local function HandleGuildLedgerInbound(text, channel, sender)
                         local hashes = (stored and stored.oHash4) or oHash4
                         Gossip:QueueYellDelta(rId, epSec, st, hashes, 2, nil, nil, false, false)
                     end
+                elseif ageSec <= LOCAL_MAX_AGE_SEC then
+                    local existing = VF.Database and VF.Database:GetSighting(rId)
+                    if (not existing) or (seenSec > (existing.seenAt or 0)) then
+                        local epSec = math.floor(epMs / 1000 + 0.5)
+                        VF.Database:SaveSighting(rId, epSec * 1000, seenSec, 2, true, oHash4)
+                        VF:Emit("TIMETABLE_UPDATED", rId)
+                        anyAccepted = true
+                    end
                 end
             end
         end
@@ -954,7 +962,7 @@ local function ImportLocalPolestarDB()
             and type(anchor.seen) == "number"
         then
             local ageSec = nowServer - anchor.seen
-            if ageSec >= 0 and ageSec <= LOCAL_MAX_AGE_SEC then
+            if ageSec >= -10 and ageSec <= LOCAL_MAX_AGE_SEC then
                 local existing = VF.Database:GetSighting(routeId)
                 if (not existing) or (anchor.seen > (existing.seenAt or 0)) then
                     local tier = (anchor.source == "you") and 1 or 2
@@ -962,6 +970,66 @@ local function ImportLocalPolestarDB()
                     VF.Database:SaveSighting(routeId, anchor.epoch, anchor.seen, tier, true, oHash4)
                     VF:Emit("TIMETABLE_UPDATED", routeId)
                     imported = imported + 1
+                end
+            end
+        end
+    end
+    return imported
+end
+
+-- Read-only local import from GuildLedgerForeverDB.guilds[*].transit.sightings (current realm only, never relays)
+local function ImportLocalGuildLedgerDB()
+    if VF.db and VF.db.settings and VF.db.settings.enableExternalHarvest == false then return 0 end
+    local glfDb = _G.GuildLedgerForeverDB
+    if type(glfDb) ~= "table" or type(glfDb.guilds) ~= "table" then return 0 end
+
+    local routes = VF.Data and VF.Data.TransitRoutes
+    if type(routes) ~= "table" or not VF.Database then return 0 end
+
+    local normRealm = GetNormalizedRealmName and GetNormalizedRealmName() or nil
+    local rawRealm  = GetRealmName and GetRealmName() or nil
+    local function MatchesCurrentRealm(gKey)
+        if type(gKey) ~= "string" then return false end
+        local lowKey = string.lower(gKey)
+        local compactKey = string.gsub(lowKey, "%s+", "")
+        if normRealm and normRealm ~= "" then
+            local p = string.lower(normRealm) .. "-"
+            if string.sub(lowKey, 1, #p) == p or string.sub(compactKey, 1, #p) == p then
+                return true
+            end
+        end
+        if rawRealm and rawRealm ~= "" then
+            local pRaw = string.lower(rawRealm) .. "-"
+            local pCompact = string.gsub(pRaw, "%s+", "")
+            if string.sub(lowKey, 1, #pRaw) == pRaw or string.sub(compactKey, 1, #pCompact) == pCompact then
+                return true
+            end
+        end
+        return false
+    end
+
+    local nowServer = GetServerTime()
+    local imported = 0
+    for gKey, gTbl in pairs(glfDb.guilds) do
+        if MatchesCurrentRealm(gKey) and type(gTbl) == "table" and type(gTbl.transit) == "table" and type(gTbl.transit.sightings) == "table" then
+            for routeId, anchor in pairs(gTbl.transit.sightings) do
+                local route = routes[routeId]
+                if route and route.kind ~= "lift" and route.period and route.period > 0
+                    and type(anchor) == "table"
+                    and type(anchor.epoch) == "number"
+                    and type(anchor.seen) == "number"
+                then
+                    local ageSec = nowServer - anchor.seen
+                    if ageSec >= -10 and ageSec <= LOCAL_MAX_AGE_SEC then
+                        local existing = VF.Database:GetSighting(routeId)
+                        if (not existing) or (anchor.seen > (existing.seenAt or 0)) then
+                            local tier = (anchor.source == "local" or anchor.source == "you") and 1 or 2
+                            local oHash4 = VF:Hash4("glflocal:" .. tostring(routeId))
+                            VF.Database:SaveSighting(routeId, anchor.epoch, anchor.seen, tier, true, oHash4)
+                            VF:Emit("TIMETABLE_UPDATED", routeId)
+                            imported = imported + 1
+                        end
+                    end
                 end
             end
         end
@@ -978,8 +1046,10 @@ VF:RegisterGameEvent("PLAYER_LOGIN", function()
         C_ChatInfo.RegisterAddonMessagePrefix(DOCKWATCH_PREFIX)
     end
     pcall(ImportLocalPolestarDB)
+    pcall(ImportLocalGuildLedgerDB)
     C_Timer.After(3, function()
         pcall(ImportLocalPolestarDB)
+        pcall(ImportLocalGuildLedgerDB)
     end)
     C_Timer.After(12, function()
         Gossip:MaybeRequestStale()

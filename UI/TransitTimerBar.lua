@@ -958,12 +958,24 @@ local function RefreshHubBadgeTooltip()
     local kindLbl = (p.kind == "zeppelin") and L["KIND_ZEPPELIN"] or L["KIND_BOAT"]
     GameTooltip:AddLine(string.format("|cffE5B842[%s]|r |cffFFFFFF%s %s %s|r", p.num, kindLbl, VF.ARROW_ICON, p.label))
     if VF.Transit and VF.Transit.GetNextArrival then
-        local arrSec, depSec, isTimed = VF.Transit:GetNextArrival(p.serviceId, p.side)
+        local arrSec, depSec, isTimed, _, _, ageSec = VF.Transit:GetNextArrival(p.serviceId, p.side)
         if isTimed and arrSec ~= nil then
             if arrSec == 0 then
                 GameTooltip:AddLine("|cff38D975" .. string.format(L["BOARDING_FMT"], VF:FormatTime(depSec or 0)) .. "|r")
             else
                 GameTooltip:AddLine("|cff66CCFF" .. string.format(L["ARRIVES_DEPARTS_FMT"], VF:FormatTime(arrSec), VF:FormatTime(depSec or arrSec)) .. "|r")
+            end
+            if ageSec then
+                local mins = math.floor(ageSec / 60)
+                if mins < 1 then
+                    GameTooltip:AddLine("|cff68D391" .. L["AGE_JUST_NOW"] .. "|r")
+                elseif ageSec >= 7200 then
+                    GameTooltip:AddLine("|cffF87171" .. string.format(L["AGE_VERY_OLD_FMT"] or "Rough (~%dh ago)", math.max(2, math.floor(ageSec / 3600))) .. "|r")
+                elseif ageSec >= 2700 then
+                    GameTooltip:AddLine("|cffF6AD55" .. string.format(L["AGE_STALE_FMT"], mins) .. "|r")
+                else
+                    GameTooltip:AddLine("|cff68D391" .. string.format(L["AGE_FRESH_FMT"], mins) .. "|r")
+                end
             end
         else
             GameTooltip:AddLine("|cff8892A0" .. L["NO_DATA"] .. "|r")

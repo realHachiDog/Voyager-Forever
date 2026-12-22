@@ -4,9 +4,9 @@
   - Extended local account-wide sighting retention to **6 hours (`21600s`)** while keeping P2P `VYF1` network relay strictly capped at **2 hours (`7200s`)** so stale schedules are never propagated to other players.
   - Added clear 3-tier color coding and expected drift guidance in tooltips across Local, Favorites (`★`), World Timetables, World Map pins, and OpenMap tooltips: **Green** (`< 45m`, `~0-3s` drift), **Amber** (`45-120m`, `~5-10s` drift), and **Red** (`2-6h`, rough local-only estimate, `±20s+` drift possible; immediately replaced by any fresher ride or peer update).
   - Updated `/vf status` to report `fresh`, `stale`, and `rough` route counts and updated all **11 supported languages** at exact `169/169` key parity.
-- **New — Read-Only Local `PolestarDB.transit` Import & 2–6h `PolestarT1` Local Fallback (`Core\GossipEngine.lua`):**
-  - On login (guarded by `enableExternalHarvest`), Voyager now performs a strictly read-only lookup of `_G.PolestarDB.transit` to import fresh (`≤ 6h`) local Polestar sightings without writing to Polestar or relaying old entries.
-  - Incoming `GUILD` / `PARTY` / `RAID` `PolestarT1` broadcasts aged `2–6h` are also stored locally as red rough estimates (never relayed into `VYF1`), eliminating blank timetables alongside Polestar.
+- **New — Read-Only Local `PolestarDB.transit` / `GuildLedgerForeverDB` Imports & 2–6h Local Fallbacks (`Core\GossipEngine.lua`):**
+  - On login (guarded by `enableExternalHarvest`), Voyager now performs strictly read-only lookups of `_G.PolestarDB.transit` and `_G.GuildLedgerForeverDB.guilds` (current realm only) to import fresh (`≤ 6h`) local sightings without writing to either addon or relaying old entries.
+  - Incoming `GUILD` / `PARTY` / `RAID` `PolestarT1` and `GUILD` `GLF2` (`TRANSIT_SIGHT`) broadcasts aged `2–6h` are also stored locally as red rough estimates (never relayed into `VYF1`), eliminating blank timetables alongside Polestar or Guild Ledger.
 
 ---
 
