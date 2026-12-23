@@ -15,7 +15,12 @@ local hooksInstalled = false
 
 local function IsSkinEnabled()
     local s = VF.db and VF.db.settings
-    return not (s and s.skinElvUI == false)
+    if s and s.skinElvUI == false then return false end
+    -- Respect explicit user Frame Style or Color Theme choices
+    if s and ((s.uiFrameStyle and s.uiFrameStyle ~= "modern") or (s.uiColorTheme and s.uiColorTheme ~= "voyager")) then
+        return false
+    end
+    return true
 end
 
 local function GetPalette()

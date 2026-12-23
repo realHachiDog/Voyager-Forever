@@ -22,6 +22,7 @@ Locales\zhTW.lua
 Core\Init.lua
 Core\Codec.lua
 Core\Database.lua
+Core\Theme.lua
 
 Data\TransportRoutes.lua
 Data\FlightPaths.lua

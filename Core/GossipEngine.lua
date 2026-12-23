@@ -37,6 +37,10 @@ local lastYellReqAt      = 0
 local sunsetPeers        = {}
 local sunsetMuted        = false
 local rxCount            = 0
+local notifiedNewerVersion = false
+local highestSeenVersion   = nil
+local lastVersionPingAt    = 0
+local lastHeardVersionAt   = 0
 
 -- Compact routeId <-> numeric short code & deterministic bit index mapping
 local routeToShort, shortToRoute, orderedRoutes, routeToBit = {}, {}, {}, {}
@@ -112,6 +116,68 @@ end
 local function QuantizedGossipKey(channel, routeId, epSec)
     local bucket = math.floor((epSec or 0) / 10)
     return channel .. ":" .. routeId .. ":" .. tostring(bucket)
+end
+
+-- ============================================================================
+-- P2P New Version Detection (once per session, zero extra YELL traffic)
+-- ============================================================================
+local function ParseVersion(verStr)
+    if type(verStr) ~= "string" then return nil end
+    local majS, minS, patS = string.match(verStr, "^(%d+)%.(%d+)%.(%d+)$")
+    if not majS then return nil end
+    local maj, min, pat = tonumber(majS), tonumber(minS), tonumber(patS)
+    if not maj or not min or not pat then return nil end
+    if maj < 1 or maj > 9 or min < 0 or min > 99 or pat < 0 or pat > 999 then
+        return nil
+    end
+    return maj, min, pat
+end
+
+local function IsNewerVersion(remoteVer, localVer)
+    local rMaj, rMin, rPat = ParseVersion(remoteVer)
+    local lMaj, lMin, lPat = ParseVersion(localVer)
+    if not rMaj or not lMaj then return false end
+    if rMaj ~= lMaj then return rMaj > lMaj end
+    if rMin ~= lMin then return rMin > lMin end
+    return rPat > lPat
+end
+
+local function CheckPeerVersion(plain, channel)
+    local remoteVer = string.match(plain, "|v=(%d+%.%d+%.%d+)")
+    if not remoteVer or not ParseVersion(remoteVer) then return nil end
+
+    if channel == "GUILD" and (remoteVer == VF.version or IsNewerVersion(remoteVer, VF.version)) then
+        lastHeardVersionAt = GetTime()
+    end
+
+    if (not highestSeenVersion) or IsNewerVersion(remoteVer, highestSeenVersion) then
+        highestSeenVersion = remoteVer
+    end
+
+    if (not notifiedNewerVersion) and IsNewerVersion(remoteVer, VF.version) then
+        notifiedNewerVersion = true
+        local fmt = (VF.L and VF.L["NEW_VERSION_NOTIFY"]) or "Newer version available: |cff38D975v%s|r (you have v%s). Please update!"
+        VF:Print(string.format(fmt, remoteVer, tostring(VF.version)))
+    end
+    return remoteVer
+end
+
+local function MaybeReplyVersionGuild(peerVer)
+    if not (IsInGuild and IsInGuild()) then return end
+    if not peerVer or not IsNewerVersion(VF.version, peerVer) then return end
+    local now = GetTime()
+    if (now - lastVersionPingAt) < 120 or (now - lastHeardVersionAt) < 30 then return end
+    C_Timer.After(2.0 + math.random() * 4.0, function()
+        local t = GetTime()
+        if (t - lastHeardVersionAt) < 30 or (t - lastVersionPingAt) < 120 then return end
+        if Gossip:SendChannelSafe("V|v=" .. tostring(VF.version), "GUILD") then
+            lastVersionPingAt = t
+        end
+    end)
+end
+
+function Gossip:GetHighestSeenVersion()
+    return highestSeenVersion
 end
 
 -- ============================================================================
@@ -371,7 +437,7 @@ function Gossip:QueueYellDelta(routeId, epSec, seenAt, oHash4, nextTTL, senderGr
             if not okP or type(cx) ~= "number" or type(cy) ~= "number" then return end
             local gx = math.floor(cx / 50 + 0.5) * 50
             local gy = math.floor(cy / 50 + 0.5) * 50
-            local payload = string.format("S|ttl=%d|x=%d|y=%d|d=%s", minTTL, gx, gy, table.concat(parts, ","))
+            local payload = string.format("S|v=%s|ttl=%d|x=%d|y=%d|d=%s", VF.version, minTTL, gx, gy, table.concat(parts, ","))
 
             if Gossip:SendYellSafe(payload, true, hasCarry) then
                 for _, rId in ipairs(sentIds) do
@@ -415,7 +481,7 @@ function Gossip:QueueGuildDelta(routeId, epSec, seenAt, oHash4, customDelay)
                 parts[#parts + 1] = string.format("%s:%d:%d:%s", code, entry.it.ep, entry.age, entry.it.oHash4)
                 sentIds[#sentIds + 1] = entry.rId
             end
-            local payload = "S|ttl=0|d=" .. table.concat(parts, ",")
+            local payload = string.format("S|v=%s|ttl=0|d=%s", VF.version, table.concat(parts, ","))
             if Gossip:SendChannelSafe(payload, "GUILD") then
                 for _, rId in ipairs(sentIds) do
                     local it = pendingGuild[rId]
@@ -462,7 +528,7 @@ function Gossip:OnLocalCalibration(routeId, epochMs, seenAt)
             ch = "PARTY"
         end
         local code = routeToShort[routeId] or routeId
-        self:SendChannelSafe(string.format("S|ttl=0|d=%s:%d:0:%s", code, epSec, myHash), ch)
+        self:SendChannelSafe(string.format("S|v=%s|ttl=0|d=%s:%d:0:%s", VF.version, code, epSec, myHash), ch)
     end
     self:BroadcastToBNetFriends(routeId, epSec, seenAt, myHash)
 end
@@ -496,7 +562,7 @@ function Gossip:BroadcastToBNetFriends(routeId, epSec, seenAt, oHash4)
     if not (bnSend and C_BattleNet and C_BattleNet.GetFriendAccountInfo and BNGetNumFriends) then return end
     local code = routeToShort[routeId] or routeId
     local rs = VF:GetRulesetKey()
-    local wire = VF.Codec.CompressPayload(string.format("S|ttl=0|rs=%s|d=%s:%d:%d:%s", rs, code, epSec, math.max(0, GetServerTime() - seenAt), oHash4))
+    local wire = VF.Codec.CompressPayload(string.format("S|v=%s|ttl=0|rs=%s|d=%s:%d:%d:%s", VF.version, rs, code, epSec, math.max(0, GetServerTime() - seenAt), oHash4))
     if #wire > MAX_FRAME_BYTES then return end
     local n = BNGetNumFriends() or 0
     local sent = 0
@@ -557,6 +623,8 @@ local function HandleInbound(wire, channel, sender)
     end
 
     local pType = string.sub(plain, 1, 1)
+    local peerVer = CheckPeerVersion(plain, channel)
+    if pType == "V" then return end
     if pType == "R" then
         -- Incoming REQ: check Major Version Sunset, then tHash (0 bytes if identical!), then missingBitmask
         local ver = string.match(plain, "v=(%d+)%.")
@@ -564,6 +632,9 @@ local function HandleInbound(wire, channel, sender)
             sunsetPeers[sKey] = true
             local c = 0; for _ in pairs(sunsetPeers) do c = c + 1 end
             if c >= 3 then sunsetMuted = true end
+        end
+        if channel == "GUILD" and peerVer then
+            MaybeReplyVersionGuild(peerVer)
         end
         local peerHash = string.match(plain, "h=([0-9a-fA-F]+)")
         if peerHash and peerHash ~= "000000" and peerHash == ComputeTableHash() then

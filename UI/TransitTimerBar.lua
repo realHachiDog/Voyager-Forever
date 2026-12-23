@@ -13,13 +13,17 @@ local function CreateSubBar(parent, idx)
     local sf = CreateFrame("Frame", nil, parent, "BackdropTemplate")
     sf:SetSize(270, 40)
     sf:SetPoint("TOP", parent, "TOP", 0, -((idx - 1) * 44))
-    sf:SetBackdrop({
-        bgFile   = "Interface\\Buttons\\WHITE8x8",
-        edgeFile = "Interface\\Buttons\\WHITE8x8",
-        edgeSize = 1,
-    })
-    sf:SetBackdropColor(0.06, 0.08, 0.12, 0.90)
-    sf:SetBackdropBorderColor(0.30, 0.72, 0.95, 0.80)
+    if VF.Theme and VF.Theme.ApplyWindowBackdrop then
+        VF.Theme:ApplyWindowBackdrop(sf, "bar")
+    else
+        sf:SetBackdrop({
+            bgFile   = "Interface\\Buttons\\WHITE8x8",
+            edgeFile = "Interface\\Buttons\\WHITE8x8",
+            edgeSize = 1,
+        })
+        sf:SetBackdropColor(0.06, 0.08, 0.12, 0.90)
+        sf:SetBackdropBorderColor(0.30, 0.72, 0.95, 0.80)
+    end
 
     sf.title = sf:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
     sf.title:SetPoint("TOPLEFT", sf, "TOPLEFT", 8, -4)
@@ -74,18 +78,30 @@ local function ApplyBarVisuals(targetFrame, info)
     end
     targetFrame.bar:SetValue(frac)
 
+    local tc = (VF.Theme and VF.Theme.GetColors and VF.Theme:GetColors()) or nil
+    local isBlizz = (VF.Theme and VF.Theme.GetFrameStyle and VF.Theme:GetFrameStyle() == "blizzard")
+    local function setBorder(r, g, b, a)
+        if isBlizz then
+            targetFrame:SetBackdropBorderColor(0.45 + 0.55 * r, 0.45 + 0.55 * g, 0.45 + 0.55 * b, 1)
+        else
+            targetFrame:SetBackdropBorderColor(r, g, b, a)
+        end
+    end
+
     if info.isUntimed then
         targetFrame.bar:SetStatusBarColor(0.45, 0.50, 0.58, 0.75)
-        targetFrame:SetBackdropBorderColor(0.45, 0.50, 0.58, 0.75)
+        setBorder(0.45, 0.50, 0.58, 0.75)
     elseif info.isBoarding then
         targetFrame.bar:SetStatusBarColor(0.22, 0.85, 0.46, 0.95)
-        targetFrame:SetBackdropBorderColor(0.22, 0.85, 0.46, 0.85)
+        setBorder(0.22, 0.85, 0.46, 0.85)
     elseif info.isRiding then
-        targetFrame.bar:SetStatusBarColor(0.24, 0.68, 0.96, 0.95)
-        targetFrame:SetBackdropBorderColor(0.30, 0.72, 0.95, 0.85)
+        local bc = (tc and tc.bar) or { 0.24, 0.68, 0.96, 0.95 }
+        targetFrame.bar:SetStatusBarColor(bc[1], bc[2], bc[3], bc[4] or 0.95)
+        setBorder(bc[1], bc[2], bc[3], 0.85)
     else
-        targetFrame.bar:SetStatusBarColor(0.90, 0.72, 0.25, 0.95)
-        targetFrame:SetBackdropBorderColor(0.90, 0.72, 0.25, 0.85)
+        local ac = (tc and tc.accent) or { 0.90, 0.72, 0.25, 0.95 }
+        targetFrame.bar:SetStatusBarColor(ac[1], ac[2], ac[3], 0.95)
+        setBorder(ac[1], ac[2], ac[3], 0.85)
     end
 end
 
@@ -99,13 +115,17 @@ local function CreateBarFrame()
     f:SetMovable(true)
     f:EnableMouse(true)
     f:RegisterForDrag("LeftButton")
-    f:SetBackdrop({
-        bgFile   = "Interface\\Buttons\\WHITE8x8",
-        edgeFile = "Interface\\Buttons\\WHITE8x8",
-        edgeSize = 1,
-    })
-    f:SetBackdropColor(0.06, 0.08, 0.12, 0.90)
-    f:SetBackdropBorderColor(0.30, 0.72, 0.95, 0.80)
+    if VF.Theme and VF.Theme.ApplyWindowBackdrop then
+        VF.Theme:ApplyWindowBackdrop(f, "bar")
+    else
+        f:SetBackdrop({
+            bgFile   = "Interface\\Buttons\\WHITE8x8",
+            edgeFile = "Interface\\Buttons\\WHITE8x8",
+            edgeSize = 1,
+        })
+        f:SetBackdropColor(0.06, 0.08, 0.12, 0.90)
+        f:SetBackdropBorderColor(0.30, 0.72, 0.95, 0.80)
+    end
 
     if VF.db and VF.db.barPos then
         local p = VF.db.barPos
@@ -164,12 +184,16 @@ local function CreateBarFrame()
     local pill = CreateFrame("Frame", nil, f, "BackdropTemplate")
     pill:SetPoint("TOP", f, "BOTTOM", 0, -4)
     pill:SetSize(270, 22)
-    pill:SetBackdrop({
-        bgFile   = "Interface\\Buttons\\WHITE8x8",
-        edgeFile = "Interface\\Buttons\\WHITE8x8",
-        edgeSize = 1,
-    })
-    pill:SetBackdropColor(0.06, 0.08, 0.12, 0.92)
+    if VF.Theme and VF.Theme.ApplyWindowBackdrop then
+        VF.Theme:ApplyWindowBackdrop(pill, "compact")
+    else
+        pill:SetBackdrop({
+            bgFile   = "Interface\\Buttons\\WHITE8x8",
+            edgeFile = "Interface\\Buttons\\WHITE8x8",
+            edgeSize = 1,
+        })
+        pill:SetBackdropColor(0.06, 0.08, 0.12, 0.92)
+    end
     pill.text = pill:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
     pill.text:SetPoint("CENTER", pill, "CENTER", 0, 0)
     pill:Hide()
@@ -1221,6 +1245,19 @@ local function EnsurePolyMinimapPreview()
 end
 
 VF:RegisterGameEvent("PLAYER_LOGIN", function()
+    if VF.Theme and VF.Theme.RegisterListener then
+        VF.Theme:RegisterListener(function()
+            if barFrame and VF.Theme.ApplyWindowBackdrop then
+                VF.Theme:ApplyWindowBackdrop(barFrame, "bar")
+                if barFrame.pill then
+                    VF.Theme:ApplyWindowBackdrop(barFrame.pill, "compact")
+                end
+                for _, sf in pairs(extraBars) do
+                    VF.Theme:ApplyWindowBackdrop(sf, "bar")
+                end
+            end
+        end)
+    end
     if VF.ENABLE_POLY_DEV_TOOL then
         EnsurePolyMinimapPreview()
     end

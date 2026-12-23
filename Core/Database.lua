@@ -34,6 +34,8 @@ function Database:Init()
         showWorldMapButton    = true,
         showMinimapButton     = true,
         showTimetableOnLogin  = false,
+        uiFrameStyle          = "modern",
+        uiColorTheme          = "voyager",
         skinElvUI             = true,
         enableInFlightCompat  = true,
         enableNavClick        = true,

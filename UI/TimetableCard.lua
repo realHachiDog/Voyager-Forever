@@ -13,10 +13,51 @@ local ALL_ROW_H   = 22
 local CAT_HDR_H   = 22
 
 local cardFrame = nil
+local onboardFrame = nil
+local favHudFrame = nil
 local localRows = {}
 local allEntries = {}
 local ticker = nil
 local currentMode = "local" -- "local" | "all"
+local appearanceRefreshers = {}
+local accentTextures = {}
+local accentVertices = {}
+local accentBorders = {}
+local accentTexts = {}
+
+local function GetAccentRGB()
+    if VF.Theme and VF.Theme.GetColors then
+        local c = VF.Theme:GetColors()
+        if c and c.accent then
+            return c.accent[1] or 0.90, c.accent[2] or 0.72, c.accent[3] or 0.26, c.accentHex or "E5B842"
+        end
+    end
+    return 0.90, 0.72, 0.26, "E5B842"
+end
+
+local function TrackAccentTex(tex, alpha)
+    local r, g, b = GetAccentRGB()
+    tex:SetColorTexture(r, g, b, alpha or 1)
+    accentTextures[#accentTextures + 1] = { tex = tex, a = alpha or 1 }
+end
+
+local function TrackAccentVertex(tex, alpha)
+    local r, g, b = GetAccentRGB()
+    tex:SetVertexColor(r, g, b, alpha or 1)
+    accentVertices[#accentVertices + 1] = { tex = tex, a = alpha or 1 }
+end
+
+local function TrackAccentBorder(frame, alpha)
+    local r, g, b = GetAccentRGB()
+    frame:SetBackdropBorderColor(r, g, b, alpha or 1)
+    accentBorders[#accentBorders + 1] = { frame = frame, a = alpha or 1 }
+end
+
+local function TrackAccentText(fs, fmtFn)
+    local _, _, _, hex = GetAccentRGB()
+    fs:SetText(fmtFn(hex))
+    accentTexts[#accentTexts + 1] = { fs = fs, fmt = fmtFn }
+end
 
 local STATUS_COLORS = {
     cyan   = { 0.40, 0.82, 1.00 },
@@ -113,14 +154,15 @@ local function UpdateModeButtons()
     ResizeModeTab(cardFrame.btnLocal)
     ResizeModeTab(cardFrame.btnAll)
 
+    local ar, ag, ab, aHex = GetAccentRGB()
     local function SetTabActive(btn, active, isIconTab)
         if active then
-            btn:SetBackdropBorderColor(0.85, 0.68, 0.25, 0.95)
+            btn:SetBackdropBorderColor(ar, ag, ab, 0.95)
             if isIconTab and btn.ico then
                 btn.ico:SetTexture(STAR_FILLED_TEX)
-                btn.ico:SetVertexColor(0.98, 0.82, 0.28, 1.0)
+                btn.ico:SetVertexColor(ar, ag, ab, 1.0)
             elseif btn.txt then
-                btn.txt:SetTextColor(1, 0.88, 0.45)
+                btn.txt:SetTextColor(math.min(1, ar + 0.10), math.min(1, ag + 0.12), math.min(1, ab + 0.15))
             end
         else
             btn:SetBackdropBorderColor(0.28, 0.33, 0.42, 0.7)
@@ -134,11 +176,11 @@ local function UpdateModeButtons()
     end
 
     if currentMode == "all" then
-        cardFrame.titleFS:SetText("|cffE5B842Voyager:|r |cff66CCFF" .. L["TIMETABLE_ALL_TITLE"] .. "|r")
+        cardFrame.titleFS:SetText("|cff" .. aHex .. "Voyager:|r |cff66CCFF" .. L["TIMETABLE_ALL_TITLE"] .. "|r")
     elseif currentMode == "fav" then
-        cardFrame.titleFS:SetText("|cffE5B842Voyager:|r |cff66CCFF" .. (L["TIMETABLE_FAV_TITLE"] or "Favorites") .. "|r")
+        cardFrame.titleFS:SetText("|cff" .. aHex .. "Voyager:|r |cff66CCFF" .. (L["TIMETABLE_FAV_TITLE"] or "Favorites") .. "|r")
     else
-        cardFrame.titleFS:SetText("|cffE5B842Voyager:|r |cff66CCFF" .. L["TIMETABLE_TITLE"] .. "|r")
+        cardFrame.titleFS:SetText("|cff" .. aHex .. "Voyager:|r |cff66CCFF" .. L["TIMETABLE_TITLE"] .. "|r")
     end
     SetTabActive(cardFrame.btnLocal, currentMode == "local", false)
     if cardFrame.btnFav then SetTabActive(cardFrame.btnFav, currentMode == "fav", true) end
@@ -158,7 +200,7 @@ local function CreateModeTab(parent, label, onClick)
     local hl = b:CreateTexture(nil, "HIGHLIGHT")
     hl:SetPoint("TOPLEFT", 1, -1)
     hl:SetPoint("BOTTOMRIGHT", -1, 1)
-    hl:SetColorTexture(0.85, 0.68, 0.25, 0.18)
+    TrackAccentTex(hl, 0.18)
     b.txt = b:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     b.txt:SetPoint("CENTER")
     b.txt:SetText(label)
@@ -177,13 +219,17 @@ local function CreateCardFrame()
     f:SetMovable(true)
     f:EnableMouse(true)
     f:RegisterForDrag("LeftButton")
-    f:SetBackdrop({
-        bgFile   = "Interface\\Buttons\\WHITE8x8",
-        edgeFile = "Interface\\Buttons\\WHITE8x8",
-        edgeSize = GetCrispEdgeSize(f),
-    })
-    f:SetBackdropColor(0.06, 0.08, 0.12, 0.94)
-    f:SetBackdropBorderColor(0.85, 0.68, 0.25, 0.75)
+    if VF.Theme and VF.Theme.ApplyWindowBackdrop then
+        VF.Theme:ApplyWindowBackdrop(f, "window")
+    else
+        f:SetBackdrop({
+            bgFile   = "Interface\\Buttons\\WHITE8x8",
+            edgeFile = "Interface\\Buttons\\WHITE8x8",
+            edgeSize = GetCrispEdgeSize(f),
+        })
+        f:SetBackdropColor(0.06, 0.08, 0.12, 0.94)
+        f:SetBackdropBorderColor(0.85, 0.68, 0.25, 0.75)
+    end
 
     if VF.db and VF.db.cardPos then
         local p = VF.db.cardPos
@@ -219,10 +265,18 @@ local function CreateCardFrame()
 
     -- Header
     local header = f:CreateTexture(nil, "ARTWORK")
-    header:SetPoint("TOPLEFT", f, "TOPLEFT", 1, -1)
-    header:SetPoint("TOPRIGHT", f, "TOPRIGHT", -1, -1)
+    local isBlizz = (VF.Theme and VF.Theme:GetFrameStyle() == "blizzard")
+    local hdrPad = isBlizz and 9 or 1
+    header:SetPoint("TOPLEFT", f, "TOPLEFT", hdrPad, -hdrPad)
+    header:SetPoint("TOPRIGHT", f, "TOPRIGHT", -hdrPad, -hdrPad)
     header:SetHeight(30)
-    header:SetColorTexture(0.10, 0.13, 0.20, 0.95)
+    local tc = (VF.Theme and VF.Theme:GetColors()) or nil
+    if tc and tc.headerBg then
+        header:SetColorTexture(tc.headerBg[1], tc.headerBg[2], tc.headerBg[3], tc.headerBg[4])
+    else
+        header:SetColorTexture(0.10, 0.13, 0.20, 0.95)
+    end
+    f.headerTex = header
 
     local title = f:CreateFontString(nil, "OVERLAY", "GameFontNormal")
     title:SetPoint("LEFT", header, "LEFT", 10, 0)
@@ -272,7 +326,7 @@ local function CreateCardFrame()
     local favHl = favBtn:CreateTexture(nil, "HIGHLIGHT")
     favHl:SetPoint("TOPLEFT", 1, -1)
     favHl:SetPoint("BOTTOMRIGHT", -1, 1)
-    favHl:SetColorTexture(0.85, 0.68, 0.25, 0.18)
+    TrackAccentTex(favHl, 0.18)
     favBtn.ico = favBtn:CreateTexture(nil, "OVERLAY")
     favBtn.ico:SetSize(12, 12)
     favBtn.ico:SetPoint("CENTER")
@@ -298,8 +352,13 @@ local function CreateCardFrame()
 
     -- Modern custom ScrollFrame for "All" & "Favorites" modes (sleek 6px gold/slate scrollbar)
     local sf = CreateFrame("ScrollFrame", nil, f)
-    sf:SetPoint("TOPLEFT", f, "TOPLEFT", 8, -36)
-    sf:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -16, 22)
+    if isBlizz then
+        sf:SetPoint("TOPLEFT", f, "TOPLEFT", 11, -41)
+        sf:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -20, 26)
+    else
+        sf:SetPoint("TOPLEFT", f, "TOPLEFT", 8, -36)
+        sf:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -16, 22)
+    end
     sf:EnableMouseWheel(true)
     local content = CreateFrame("Frame", nil, sf)
     content:SetSize(ALL_WIDTH - 26, 400)
@@ -357,7 +416,8 @@ local function CreateCardFrame()
     end)
 
     sbThumb:SetScript("OnEnter", function()
-        sbThumbTex:SetColorTexture(0.90, 0.72, 0.25, 0.95)
+        local r, g, b = GetAccentRGB()
+        sbThumbTex:SetColorTexture(r, g, b, 0.95)
     end)
     sbThumb:SetScript("OnLeave", function()
         if not sbDragging then
@@ -370,7 +430,8 @@ local function CreateCardFrame()
         local _, cy = GetCursorPosition()
         sbDragStartY = cy / (self:GetEffectiveScale() or 1)
         sbDragStartScroll = sf:GetVerticalScroll() or 0
-        sbThumbTex:SetColorTexture(0.96, 0.78, 0.30, 1.0)
+        local r, g, b = GetAccentRGB()
+        sbThumbTex:SetColorTexture(math.min(1, r + 0.08), math.min(1, g + 0.08), math.min(1, b + 0.08), 1.0)
         self:SetScript("OnUpdate", function()
             if not sbDragging then return end
             local viewH = sf:GetHeight() or 0
@@ -402,8 +463,13 @@ local function CreateCardFrame()
     f.allContent = content
 
     f.hintText = f:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
-    f.hintText:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", 10, 6)
-    f.hintText:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -10, 6)
+    if isBlizz then
+        f.hintText:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", 12, 11)
+        f.hintText:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -12, 11)
+    else
+        f.hintText:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", 10, 6)
+        f.hintText:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -10, 6)
+    end
     f.hintText:SetJustifyH("CENTER")
     f.hintText:SetWordWrap(false)
     f.hintText:SetText(VF.L["TIMETABLE_HINT"])
@@ -908,8 +974,17 @@ local function GetOrCreateLocalRow(index)
         edgeFile = "Interface\\Buttons\\WHITE8x8",
         edgeSize = GetCrispEdgeSize(row),
     })
-    row:SetBackdropColor(0.09, 0.12, 0.18, 0.85)
-    row:SetBackdropBorderColor(0.20, 0.25, 0.35, 0.65)
+    local tcRow = (VF.Theme and VF.Theme.GetColors and VF.Theme:GetColors()) or nil
+    if tcRow and tcRow.rowBg then
+        row:SetBackdropColor(tcRow.rowBg[1], tcRow.rowBg[2], tcRow.rowBg[3], math.max(0.60, tcRow.rowBg[4]))
+    else
+        row:SetBackdropColor(0.09, 0.12, 0.18, 0.85)
+    end
+    if tcRow and tcRow.border then
+        row:SetBackdropBorderColor(tcRow.border[1], tcRow.border[2], tcRow.border[3], 0.45)
+    else
+        row:SetBackdropBorderColor(0.20, 0.25, 0.35, 0.65)
+    end
 
     row.routeTitle = row:CreateFontString(nil, "OVERLAY", "GameFontNormal")
     row.routeTitle:SetPoint("TOPLEFT", row, "TOPLEFT", 8, -6)
@@ -1006,6 +1081,9 @@ local function RefreshAllMode(onlyFavorites)
     for i = 1, #localRows do localRows[i]:Hide() end
 
     local transports = (VF.Data and VF.Data.Transports) or {}
+    local tc = (VF.Theme and VF.Theme.GetColors and VF.Theme:GetColors()) or nil
+    local hBg = (tc and tc.headerBg) or { 0.11, 0.14, 0.22, 0.90 }
+    local rBg = (tc and tc.rowBg) or { 0.08, 0.10, 0.16, 0.72 }
     local idx = 0
     local y = 0
 
@@ -1033,7 +1111,12 @@ local function RefreshAllMode(onlyFavorites)
             hdr:ClearAllPoints()
             hdr:SetPoint("TOPLEFT", cardFrame.allContent, "TOPLEFT", 0, y)
             hdr:SetHeight(CAT_HDR_H)
-            hdr.bg:SetColorTexture(0.11, 0.14, 0.22, 0.90)
+            hdr.bg:SetColorTexture(
+                math.min(1, hBg[1] + 0.02),
+                math.min(1, hBg[2] + 0.02),
+                math.min(1, hBg[3] + 0.03),
+                0.92
+            )
             hdr.starBtn._favKey = nil
             hdr.starBtn:Hide()
             hdr.leftFS:ClearAllPoints()
@@ -1052,7 +1135,7 @@ local function RefreshAllMode(onlyFavorites)
                 row:ClearAllPoints()
                 row:SetPoint("TOPLEFT", cardFrame.allContent, "TOPLEFT", 0, y)
                 row:SetHeight(ALL_ROW_H)
-                row.bg:SetColorTexture(0.08, 0.10, 0.16, (idx % 2 == 0) and 0.72 or 0.45)
+                row.bg:SetColorTexture(rBg[1], rBg[2], rBg[3], (idx % 2 == 0) and 0.72 or 0.45)
 
                 local isFav = IsRouteFavorite(d.favKey)
                 row.starBtn._favKey = d.favKey
@@ -1083,7 +1166,8 @@ local function RefreshAllMode(onlyFavorites)
                 local trackTag = ""
                 if tr.kind == "tram" and isTimed and bestRouteId then
                     local tLabel = (bestRouteId == "tram-176080") and L["TRACK_1_PAREN"] or L["TRACK_2_PAREN"]
-                    trackTag = " |cffE5B842" .. strtrim(tLabel) .. "|r"
+                    local _, _, _, aHex = GetAccentRGB()
+                    trackTag = " |cff" .. aHex .. strtrim(tLabel) .. "|r"
                 end
                 row.leftFS:SetText(string.format("|cffE2E8F0%s|r %s |cffFFFFFF%s|r%s", d.from, VF.ARROW_ICON, d.to, trackTag))
 
@@ -1125,7 +1209,7 @@ local function RefreshAllMode(onlyFavorites)
     cardFrame.allScroll:Show()
     cardFrame.allContent:SetHeight(math.max(100, -y + 8))
     if onlyFavorites then
-        cardFrame:SetSize(ALL_WIDTH, math.min(470, math.max(140, 36 + (-y) + 28)))
+        cardFrame:SetSize(ALL_WIDTH, math.min(470, math.max(140, ((VF.Theme and VF.Theme:GetFrameStyle() == "blizzard") and 46 or 36) + (-y) + 28)))
     else
         cardFrame:SetSize(ALL_WIDTH, 470)
     end
@@ -1182,22 +1266,37 @@ function Card:Refresh()
     end
     cardFrame.emptyText:Hide()
 
-    local yOffset = -36
+    local isBlizz = (VF.Theme and VF.Theme:GetFrameStyle() == "blizzard")
+    local rowPadX = isBlizz and 11 or 8
+    local yOffset = isBlizz and -41 or -36
+    local tcLocal = (VF.Theme and VF.Theme.GetColors and VF.Theme:GetColors()) or nil
     for i, item in ipairs(list) do
         local row = GetOrCreateLocalRow(i)
         row:ClearAllPoints()
-        row:SetPoint("TOPLEFT", cardFrame, "TOPLEFT", 8, yOffset)
+        row:SetWidth(LOCAL_WIDTH - rowPadX * 2)
+        row:SetPoint("TOPLEFT", cardFrame, "TOPLEFT", rowPadX, yOffset)
+        if tcLocal and tcLocal.rowBg then
+            row:SetBackdropColor(tcLocal.rowBg[1], tcLocal.rowBg[2], tcLocal.rowBg[3], math.max(0.60, tcLocal.rowBg[4]))
+        else
+            row:SetBackdropColor(0.09, 0.12, 0.18, 0.85)
+        end
+        if tcLocal and tcLocal.border then
+            row:SetBackdropBorderColor(tcLocal.border[1], tcLocal.border[2], tcLocal.border[3], 0.45)
+        else
+            row:SetBackdropBorderColor(0.20, 0.25, 0.35, 0.65)
+        end
         yOffset = yOffset - ROW_HEIGHT
 
         local kindLabel = (item.kind == "zeppelin" and L["KIND_ZEPPELIN"])
             or (item.kind == "airship" and L["KIND_AIRSHIP"])
             or (item.kind == "tram" and L["KIND_TRAM"]) or L["KIND_BOAT"]
         local trackTag = ""
+        local _, _, _, aHex = GetAccentRGB()
         if item.kind == "tram" and item.isTimed and item.bestRouteId then
             local tLabel = (item.bestRouteId == "tram-176080") and L["TRACK_1_PAREN"] or L["TRACK_2_PAREN"]
-            trackTag = " |cffE5B842" .. strtrim(tLabel) .. "|r"
+            trackTag = " |cff" .. aHex .. strtrim(tLabel) .. "|r"
         end
-        row.routeTitle:SetText(string.format("|cffE5B842%s|r %s |cffFFFFFF%s|r%s", kindLabel, VF.ARROW_ICON, item.to or "", trackTag))
+        row.routeTitle:SetText(string.format("|cff%s%s|r %s |cffFFFFFF%s|r%s", aHex, kindLabel, VF.ARROW_ICON, item.to or "", trackTag))
         row._tipData = {
             title     = string.format("%s %s %s", item.from or kindLabel, VF.ARROW_ICON_GOLD, item.to or ""),
             isTimed   = item.isTimed,
@@ -1229,7 +1328,7 @@ function Card:Refresh()
         row:Show()
     end
 
-    cardFrame:SetHeight(36 + (#list * ROW_HEIGHT) + 22)
+    cardFrame:SetHeight((isBlizz and 41 or 36) + (#list * ROW_HEIGHT) + (isBlizz and 27 or 22))
 end
 
 function Card:ShowMode(mode)
@@ -1647,20 +1746,22 @@ local function CreateLanguageDropdown(parent, width)
     arrow:SetSize(11, 11)
     arrow:SetPoint("RIGHT", btn, "RIGHT", -6, 0)
     arrow:SetTexture(CARET_DOWN_TEX)
-    arrow:SetVertexColor(0.90, 0.72, 0.25, 0.95)
+    TrackAccentVertex(arrow, 0.95)
 
-    local menu = CreateFrame("Frame", nil, btn, "BackdropTemplate")
+    local menu = CreateFrame("Frame", nil, UIParent, "BackdropTemplate")
     menu:SetPoint("TOPLEFT", btn, "BOTTOMLEFT", 0, -2)
     menu:SetSize(width or 178, #LANGUAGE_OPTIONS * 20 + 8)
     menu:SetFrameStrata("TOOLTIP")
+    menu:SetClampedToScreen(true)
     menu:SetBackdrop({
         bgFile   = "Interface\\Buttons\\WHITE8x8",
         edgeFile = "Interface\\Buttons\\WHITE8x8",
         edgeSize = GetCrispEdgeSize(menu),
     })
     menu:SetBackdropColor(0.06, 0.08, 0.13, 0.98)
-    menu:SetBackdropBorderColor(0.85, 0.68, 0.25, 0.85)
+    TrackAccentBorder(menu, 0.85)
     menu:Hide()
+    btn:HookScript("OnHide", function() menu:Hide() end)
 
     for i, opt in ipairs(LANGUAGE_OPTIONS) do
         local item = CreateFrame("Button", nil, menu)
@@ -1668,7 +1769,7 @@ local function CreateLanguageDropdown(parent, width)
         item:SetPoint("TOPLEFT", menu, "TOPLEFT", 2, -4 - (i - 1) * 20)
         local hl = item:CreateTexture(nil, "HIGHLIGHT")
         hl:SetAllPoints()
-        hl:SetColorTexture(0.85, 0.68, 0.25, 0.22)
+        TrackAccentTex(hl, 0.22)
         local txt = item:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
         txt:SetPoint("LEFT", item, "LEFT", 6, 0)
         txt:SetText(opt.label or (opt.labelKey and L[opt.labelKey]) or opt.code)
@@ -1741,20 +1842,22 @@ local function CreateSoundDropdown(parent, width, settingKey, defaultKey, titleK
     arrow:SetSize(11, 11)
     arrow:SetPoint("RIGHT", btn, "RIGHT", -6, 0)
     arrow:SetTexture(CARET_DOWN_TEX)
-    arrow:SetVertexColor(0.90, 0.72, 0.25, 0.95)
+    TrackAccentVertex(arrow, 0.95)
 
-    local menu = CreateFrame("Frame", nil, btn, "BackdropTemplate")
+    local menu = CreateFrame("Frame", nil, UIParent, "BackdropTemplate")
     menu:SetPoint("TOPLEFT", btn, "BOTTOMLEFT", 0, -2)
     menu:SetSize(width or 165, #list * 20 + 8)
     menu:SetFrameStrata("TOOLTIP")
+    menu:SetClampedToScreen(true)
     menu:SetBackdrop({
         bgFile   = "Interface\\Buttons\\WHITE8x8",
         edgeFile = "Interface\\Buttons\\WHITE8x8",
         edgeSize = GetCrispEdgeSize(menu),
     })
     menu:SetBackdropColor(0.06, 0.08, 0.13, 0.98)
-    menu:SetBackdropBorderColor(0.85, 0.68, 0.25, 0.85)
+    TrackAccentBorder(menu, 0.85)
     menu:Hide()
+    btn:HookScript("OnHide", function() menu:Hide() end)
 
     for i, opt in ipairs(list) do
         local item = CreateFrame("Button", nil, menu)
@@ -1762,7 +1865,7 @@ local function CreateSoundDropdown(parent, width, settingKey, defaultKey, titleK
         item:SetPoint("TOPLEFT", menu, "TOPLEFT", 2, -4 - (i - 1) * 20)
         local hl = item:CreateTexture(nil, "HIGHLIGHT")
         hl:SetAllPoints()
-        hl:SetColorTexture(0.85, 0.68, 0.25, 0.22)
+        TrackAccentTex(hl, 0.22)
         local txt = item:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
         txt:SetPoint("LEFT", item, "LEFT", 6, 0)
         txt:SetText(opt.label or (opt.labelKey and L[opt.labelKey]) or opt.key)
@@ -1826,20 +1929,22 @@ local function CreateSeasonThemeDropdown(parent, width)
     arrow:SetSize(11, 11)
     arrow:SetPoint("RIGHT", btn, "RIGHT", -6, 0)
     arrow:SetTexture(CARET_DOWN_TEX)
-    arrow:SetVertexColor(0.90, 0.72, 0.25, 0.95)
+    TrackAccentVertex(arrow, 0.95)
 
-    local menu = CreateFrame("Frame", nil, btn, "BackdropTemplate")
+    local menu = CreateFrame("Frame", nil, UIParent, "BackdropTemplate")
     menu:SetPoint("BOTTOMLEFT", btn, "TOPLEFT", 0, 2)
     menu:SetSize(w, #SEASON_THEME_OPTIONS * 20 + 8)
     menu:SetFrameStrata("TOOLTIP")
+    menu:SetClampedToScreen(true)
     menu:SetBackdrop({
         bgFile   = "Interface\\Buttons\\WHITE8x8",
         edgeFile = "Interface\\Buttons\\WHITE8x8",
         edgeSize = GetCrispEdgeSize(menu),
     })
     menu:SetBackdropColor(0.06, 0.08, 0.13, 0.98)
-    menu:SetBackdropBorderColor(0.85, 0.68, 0.25, 0.85)
+    TrackAccentBorder(menu, 0.85)
     menu:Hide()
+    btn:HookScript("OnHide", function() menu:Hide() end)
 
     for i, opt in ipairs(SEASON_THEME_OPTIONS) do
         local item = CreateFrame("Button", nil, menu)
@@ -1847,7 +1952,7 @@ local function CreateSeasonThemeDropdown(parent, width)
         item:SetPoint("TOPLEFT", menu, "TOPLEFT", 2, -4 - (i - 1) * 20)
         local hl = item:CreateTexture(nil, "HIGHLIGHT")
         hl:SetAllPoints()
-        hl:SetColorTexture(0.85, 0.68, 0.25, 0.22)
+        TrackAccentTex(hl, 0.22)
         local txt = item:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
         txt:SetPoint("LEFT", item, "LEFT", 6, 0)
         txt:SetPoint("RIGHT", item, "RIGHT", -4, 0)
@@ -1914,7 +2019,7 @@ local function CreateDepartureLeadSlider(parent, width)
 
     local thumb = sl:CreateTexture(nil, "OVERLAY")
     thumb:SetSize(10, 16)
-    thumb:SetColorTexture(0.90, 0.72, 0.25, 0.95)
+    TrackAccentTex(thumb, 0.95)
     sl:SetThumbTexture(thumb)
 
     local valFS = wrap:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
@@ -2034,7 +2139,8 @@ local function PopulateCategorizedSettings(parent, checkMap, startY, col1X, col2
         if sec.isDangerZone then
             secTitle:SetText("|cffF56565! " .. string.upper(L[sec.titleKey] or "") .. "|r")
         else
-            secTitle:SetText("|cffE5B842" .. string.upper(L[sec.titleKey] or "") .. "|r")
+            local tKey = sec.titleKey
+            TrackAccentText(secTitle, function(h) return "|cff" .. h .. string.upper(L[tKey] or "") .. "|r" end)
         end
 
         local secLine = parent:CreateTexture(nil, "ARTWORK")
@@ -2044,7 +2150,7 @@ local function PopulateCategorizedSettings(parent, checkMap, startY, col1X, col2
         if sec.isDangerZone then
             secLine:SetColorTexture(0.90, 0.30, 0.30, 0.45)
         else
-            secLine:SetColorTexture(0.85, 0.68, 0.25, 0.35)
+            TrackAccentTex(secLine, 0.55)
         end
 
         y = y - 22
@@ -2103,13 +2209,13 @@ local function PopulateSeasonalSection(parent, checkMap, topY, leftX, totalW, cb
 
     local secTitle = parent:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
     secTitle:SetPoint("TOPLEFT", parent, "TOPLEFT", leftX, y)
-    secTitle:SetText("|cffE5B842" .. string.upper(L[def.labelKey] or "SEASONAL UI DECORATIONS") .. "|r")
+    TrackAccentText(secTitle, function(h) return "|cff" .. h .. string.upper(L[def.labelKey] or "SEASONAL UI DECORATIONS") .. "|r" end)
 
     local secLine = parent:CreateTexture(nil, "ARTWORK")
     secLine:SetHeight(1)
     secLine:SetPoint("TOPLEFT", parent, "TOPLEFT", leftX, y - 16)
     secLine:SetWidth(totalW)
-    secLine:SetColorTexture(0.85, 0.68, 0.25, 0.35)
+    TrackAccentTex(secLine, 0.55)
 
     local rowY = y - 24
 
@@ -2142,9 +2248,413 @@ local function PopulateSeasonalSection(parent, checkMap, topY, leftX, totalW, cb
 
     local themeLbl = parent:CreateFontString(nil, "OVERLAY", lblFontObj or "GameFontNormalSmall")
     themeLbl:SetPoint("RIGHT", themeDD, "LEFT", -8, 0)
-    themeLbl:SetText("|cffE5B842" .. (L["SET_SEASONAL_THEME"] or "Seasonal Theme") .. ":|r")
+    TrackAccentText(themeLbl, function(h) return "|cff" .. h .. (L["SET_SEASONAL_THEME"] or "Seasonal Theme") .. ":|r" end)
 
     return rowY - 34
+end
+
+local function GetFrameStyleLabel(styleId)
+    local L = VF.L
+    if styleId == "blizzard" then
+        return L["THEME_STYLE_BLIZZARD"] or "Blizzard Classic"
+    end
+    return L["THEME_STYLE_MODERN"] or "Modern Flat"
+end
+
+local function GetColorPresetLabel(presetId)
+    local L = VF.L
+    if VF.Theme and VF.Theme.COLOR_PRESETS then
+        for _, p in ipairs(VF.Theme.COLOR_PRESETS) do
+            if p.id == presetId then
+                return L[p.labelKey] or p.id
+            end
+        end
+    end
+    return L["THEME_PRESET_VOYAGER"] or "Voyager Classic"
+end
+
+local function CreateFrameStyleDropdown(parent, width)
+    local L = VF.L
+    local w = width or 158
+    local btn = CreateFrame("Button", nil, parent, "BackdropTemplate")
+    btn:SetSize(w, 24)
+    btn:SetBackdrop({
+        bgFile   = "Interface\\Buttons\\WHITE8x8",
+        edgeFile = "Interface\\Buttons\\WHITE8x8",
+        edgeSize = GetCrispEdgeSize(btn),
+    })
+    btn:SetBackdropColor(0.09, 0.12, 0.19, 0.96)
+    btn:SetBackdropBorderColor(0.45, 0.52, 0.65, 0.85)
+
+    local valText = btn:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    valText:SetPoint("LEFT", btn, "LEFT", 8, 0)
+    valText:SetPoint("RIGHT", btn, "RIGHT", -20, 0)
+    valText:SetJustifyH("LEFT")
+    valText:SetWordWrap(false)
+    valText:SetText(GetFrameStyleLabel(VF.Theme and VF.Theme:GetFrameStyle() or "modern"))
+    btn.valText = valText
+
+    local arrow = btn:CreateTexture(nil, "OVERLAY")
+    arrow:SetSize(11, 11)
+    arrow:SetPoint("RIGHT", btn, "RIGHT", -6, 0)
+    arrow:SetTexture(CARET_DOWN_TEX)
+    TrackAccentVertex(arrow, 0.95)
+
+    local styles = (VF.Theme and VF.Theme.FRAME_STYLES) or { { id = "modern", labelKey = "THEME_STYLE_MODERN" } }
+    local menu = CreateFrame("Frame", nil, UIParent, "BackdropTemplate")
+    menu:SetPoint("BOTTOMLEFT", btn, "TOPLEFT", 0, 2)
+    menu:SetSize(w, #styles * 20 + 8)
+    menu:SetFrameStrata("TOOLTIP")
+    menu:SetClampedToScreen(true)
+    menu:SetBackdrop({
+        bgFile   = "Interface\\Buttons\\WHITE8x8",
+        edgeFile = "Interface\\Buttons\\WHITE8x8",
+        edgeSize = GetCrispEdgeSize(menu),
+    })
+    menu:SetBackdropColor(0.06, 0.08, 0.13, 0.98)
+    TrackAccentBorder(menu, 0.85)
+    menu:Hide()
+    btn:HookScript("OnHide", function() menu:Hide() end)
+
+    for i, opt in ipairs(styles) do
+        local item = CreateFrame("Button", nil, menu)
+        item:SetSize(w - 4, 20)
+        item:SetPoint("TOPLEFT", menu, "TOPLEFT", 2, -4 - (i - 1) * 20)
+        local hl = item:CreateTexture(nil, "HIGHLIGHT")
+        hl:SetAllPoints()
+        TrackAccentTex(hl, 0.22)
+        local txt = item:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+        txt:SetPoint("LEFT", item, "LEFT", 6, 0)
+        txt:SetPoint("RIGHT", item, "RIGHT", -4, 0)
+        txt:SetJustifyH("LEFT")
+        txt:SetWordWrap(false)
+        txt:SetText(L[opt.labelKey] or opt.id)
+        item:SetScript("OnClick", function()
+            menu:Hide()
+            if VF.Theme and VF.Theme.SetFrameStyle then
+                VF.Theme:SetFrameStyle(opt.id)
+            end
+        end)
+    end
+
+    allDropdownMenus[#allDropdownMenus + 1] = menu
+    btn:SetScript("OnClick", function()
+        if menu:IsShown() then
+            menu:Hide()
+        else
+            CloseAllDropdownMenus(menu)
+            menu:Show()
+        end
+    end)
+
+    appearanceRefreshers[#appearanceRefreshers + 1] = function()
+        btn.valText:SetText(GetFrameStyleLabel(VF.Theme and VF.Theme:GetFrameStyle() or "modern"))
+    end
+    return btn
+end
+
+local function CreateColorThemeDropdown(parent, width)
+    local L = VF.L
+    local w = width or 178
+    local btn = CreateFrame("Button", nil, parent, "BackdropTemplate")
+    btn:SetSize(w, 24)
+    btn:SetBackdrop({
+        bgFile   = "Interface\\Buttons\\WHITE8x8",
+        edgeFile = "Interface\\Buttons\\WHITE8x8",
+        edgeSize = GetCrispEdgeSize(btn),
+    })
+    btn:SetBackdropColor(0.09, 0.12, 0.19, 0.96)
+    btn:SetBackdropBorderColor(0.45, 0.52, 0.65, 0.85)
+
+    local valText = btn:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    valText:SetPoint("LEFT", btn, "LEFT", 8, 0)
+    valText:SetPoint("RIGHT", btn, "RIGHT", -20, 0)
+    valText:SetJustifyH("LEFT")
+    valText:SetWordWrap(false)
+    valText:SetText(GetColorPresetLabel(VF.Theme and VF.Theme:GetColorPreset() or "voyager"))
+    btn.valText = valText
+
+    local arrow = btn:CreateTexture(nil, "OVERLAY")
+    arrow:SetSize(11, 11)
+    arrow:SetPoint("RIGHT", btn, "RIGHT", -6, 0)
+    arrow:SetTexture(CARET_DOWN_TEX)
+    TrackAccentVertex(arrow, 0.95)
+
+    local presets = (VF.Theme and VF.Theme.COLOR_PRESETS) or { { id = "voyager", labelKey = "THEME_PRESET_VOYAGER" } }
+    local menu = CreateFrame("Frame", nil, UIParent, "BackdropTemplate")
+    menu:SetPoint("BOTTOMLEFT", btn, "TOPLEFT", 0, 2)
+    menu:SetSize(w, #presets * 20 + 8)
+    menu:SetFrameStrata("TOOLTIP")
+    menu:SetClampedToScreen(true)
+    menu:SetBackdrop({
+        bgFile   = "Interface\\Buttons\\WHITE8x8",
+        edgeFile = "Interface\\Buttons\\WHITE8x8",
+        edgeSize = GetCrispEdgeSize(menu),
+    })
+    menu:SetBackdropColor(0.06, 0.08, 0.13, 0.98)
+    TrackAccentBorder(menu, 0.85)
+    menu:Hide()
+    btn:HookScript("OnHide", function() menu:Hide() end)
+
+    for i, opt in ipairs(presets) do
+        local item = CreateFrame("Button", nil, menu)
+        item:SetSize(w - 4, 20)
+        item:SetPoint("TOPLEFT", menu, "TOPLEFT", 2, -4 - (i - 1) * 20)
+        local hl = item:CreateTexture(nil, "HIGHLIGHT")
+        hl:SetAllPoints()
+        TrackAccentTex(hl, 0.22)
+        local txt = item:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+        txt:SetPoint("LEFT", item, "LEFT", 6, 0)
+        txt:SetPoint("RIGHT", item, "RIGHT", -4, 0)
+        txt:SetJustifyH("LEFT")
+        txt:SetWordWrap(false)
+        txt:SetText(L[opt.labelKey] or opt.id)
+        item:SetScript("OnClick", function()
+            menu:Hide()
+            if VF.Theme and VF.Theme.SetColorPreset then
+                VF.Theme:SetColorPreset(opt.id)
+            end
+        end)
+    end
+
+    allDropdownMenus[#allDropdownMenus + 1] = menu
+    btn:SetScript("OnClick", function()
+        if menu:IsShown() then
+            menu:Hide()
+        else
+            CloseAllDropdownMenus(menu)
+            menu:Show()
+        end
+    end)
+
+    appearanceRefreshers[#appearanceRefreshers + 1] = function()
+        btn.valText:SetText(GetColorPresetLabel(VF.Theme and VF.Theme:GetColorPreset() or "voyager"))
+    end
+    return btn
+end
+
+local function CreateColorSwatchButton(parent, colorKey, labelText)
+    local b = CreateFrame("Button", nil, parent, "BackdropTemplate")
+    b:SetSize(112, 22)
+    b:SetBackdrop({
+        bgFile   = "Interface\\Buttons\\WHITE8x8",
+        edgeFile = "Interface\\Buttons\\WHITE8x8",
+        edgeSize = GetCrispEdgeSize(b),
+    })
+    b:SetBackdropColor(0.09, 0.12, 0.18, 0.90)
+    b:SetBackdropBorderColor(0.32, 0.38, 0.48, 0.85)
+
+    local sw = b:CreateTexture(nil, "OVERLAY")
+    sw:SetSize(14, 14)
+    sw:SetPoint("LEFT", b, "LEFT", 5, 0)
+    sw:SetTexture("Interface\\Buttons\\WHITE8x8")
+    b.swatch = sw
+
+    local lbl = b:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    lbl:SetPoint("LEFT", sw, "RIGHT", 6, 0)
+    lbl:SetPoint("RIGHT", b, "RIGHT", -4, 0)
+    lbl:SetJustifyH("LEFT")
+    lbl:SetWordWrap(false)
+    lbl:SetText(labelText)
+
+    local function RefreshSwatch()
+        if VF.Theme and VF.Theme.GetColors then
+            local c = VF.Theme:GetColors()[colorKey]
+            if c then
+                sw:SetVertexColor(c[1] or 1, c[2] or 1, c[3] or 1, 1)
+            end
+        end
+    end
+    RefreshSwatch()
+
+    b:SetScript("OnClick", function()
+        if VF.Theme and VF.Theme.OpenColorPicker then
+            VF.Theme:OpenColorPicker(colorKey, RefreshSwatch)
+        end
+    end)
+
+    appearanceRefreshers[#appearanceRefreshers + 1] = RefreshSwatch
+    return b
+end
+
+local function PopulateAppearanceSection(parent, topY, leftX, totalW, lblFontObj)
+    local L = VF.L
+    local y = topY
+
+    local secTitle = parent:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+    secTitle:SetPoint("TOPLEFT", parent, "TOPLEFT", leftX, y)
+    TrackAccentText(secTitle, function(h) return "|cff" .. h .. string.upper(L["SEC_APPEARANCE"] or "APPEARANCE & THEME") .. "|r" end)
+
+    local secLine = parent:CreateTexture(nil, "ARTWORK")
+    secLine:SetHeight(1)
+    secLine:SetPoint("TOPLEFT", parent, "TOPLEFT", leftX, y - 16)
+    secLine:SetWidth(totalW)
+    TrackAccentTex(secLine, 0.55)
+
+    local row1Y = y - 24
+    local styleLbl = parent:CreateFontString(nil, "OVERLAY", lblFontObj or "GameFontNormalSmall")
+    styleLbl:SetPoint("TOPLEFT", parent, "TOPLEFT", leftX, row1Y - 5)
+    TrackAccentText(styleLbl, function(h) return "|cff" .. h .. (L["SET_FRAME_STYLE"] or "Frame Style") .. ":|r" end)
+    local styleDD = CreateFrameStyleDropdown(parent, 156)
+    styleDD:SetPoint("LEFT", styleLbl, "RIGHT", 8, 0)
+
+    local presetDD = CreateColorThemeDropdown(parent, 178)
+    presetDD:SetPoint("TOPRIGHT", parent, "TOPLEFT", leftX + totalW, row1Y)
+    local presetLbl = parent:CreateFontString(nil, "OVERLAY", lblFontObj or "GameFontNormalSmall")
+    presetLbl:SetPoint("RIGHT", presetDD, "LEFT", -8, 0)
+    TrackAccentText(presetLbl, function(h) return "|cff" .. h .. (L["SET_COLOR_THEME"] or "Color Theme") .. ":|r" end)
+
+    local row2Y = row1Y - 30
+    local swatches = {
+        { key = "bg",     label = L["THEME_SWATCH_BG"] or "Background" },
+        { key = "border", label = L["THEME_SWATCH_BORDER"] or "Border" },
+        { key = "accent", label = L["THEME_SWATCH_ACCENT"] or "Accent" },
+        { key = "bar",    label = L["THEME_SWATCH_BAR"] or "Timer Bar" },
+    }
+    local sx = leftX
+    for _, swDef in ipairs(swatches) do
+        local swBtn = CreateColorSwatchButton(parent, swDef.key, swDef.label)
+        swBtn:SetPoint("TOPLEFT", parent, "TOPLEFT", sx, row2Y)
+        sx = sx + 118
+    end
+
+    local resetThemeBtn = CreateFrame("Button", nil, parent, "BackdropTemplate")
+    resetThemeBtn:SetSize(108, 22)
+    resetThemeBtn:SetPoint("TOPRIGHT", parent, "TOPLEFT", leftX + totalW, row2Y)
+    resetThemeBtn:SetBackdrop({
+        bgFile   = "Interface\\Buttons\\WHITE8x8",
+        edgeFile = "Interface\\Buttons\\WHITE8x8",
+        edgeSize = GetCrispEdgeSize(resetThemeBtn),
+    })
+    resetThemeBtn:SetBackdropColor(0.12, 0.16, 0.24, 0.95)
+    resetThemeBtn:SetBackdropBorderColor(0.35, 0.45, 0.60, 0.85)
+    local rtHl = resetThemeBtn:CreateTexture(nil, "HIGHLIGHT")
+    rtHl:SetPoint("TOPLEFT", 1, -1)
+    rtHl:SetPoint("BOTTOMRIGHT", -1, 1)
+    TrackAccentTex(rtHl, 0.18)
+    local rtTxt = resetThemeBtn:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    rtTxt:SetPoint("CENTER")
+    rtTxt:SetText(L["THEME_RESET_BTN"] or "Reset Theme")
+    resetThemeBtn:SetScript("OnEnter", function(self)
+        local ar, ag, ab = GetAccentRGB()
+        self:SetBackdropBorderColor(ar, ag, ab, 0.95)
+    end)
+    resetThemeBtn:SetScript("OnLeave", function(self)
+        self:SetBackdropBorderColor(0.35, 0.45, 0.60, 0.85)
+    end)
+    resetThemeBtn:SetScript("OnClick", function()
+        if VF.Theme and VF.Theme.ResetTheme then
+            VF.Theme:ResetTheme()
+        end
+    end)
+
+    return row2Y - 32
+end
+
+local function ApplyCardThemeVisuals()
+    local tc = (VF.Theme and VF.Theme.GetColors and VF.Theme:GetColors()) or nil
+    local style = (VF.Theme and VF.Theme.GetFrameStyle and VF.Theme:GetFrameStyle()) or "modern"
+    local isBlizz = (style == "blizzard")
+    local hdrPad = isBlizz and 9 or 1
+
+    if cardFrame then
+        if VF.Theme and VF.Theme.ApplyWindowBackdrop then
+            VF.Theme:ApplyWindowBackdrop(cardFrame, "window")
+        end
+        if cardFrame.headerTex then
+            cardFrame.headerTex:ClearAllPoints()
+            cardFrame.headerTex:SetPoint("TOPLEFT", cardFrame, "TOPLEFT", hdrPad, -hdrPad)
+            cardFrame.headerTex:SetPoint("TOPRIGHT", cardFrame, "TOPRIGHT", -hdrPad, -hdrPad)
+            if tc and tc.headerBg then
+                cardFrame.headerTex:SetColorTexture(tc.headerBg[1], tc.headerBg[2], tc.headerBg[3], tc.headerBg[4])
+            end
+        end
+        if cardFrame.allScroll then
+            cardFrame.allScroll:ClearAllPoints()
+            if isBlizz then
+                cardFrame.allScroll:SetPoint("TOPLEFT", cardFrame, "TOPLEFT", 11, -41)
+                cardFrame.allScroll:SetPoint("BOTTOMRIGHT", cardFrame, "BOTTOMRIGHT", -20, 26)
+            else
+                cardFrame.allScroll:SetPoint("TOPLEFT", cardFrame, "TOPLEFT", 8, -36)
+                cardFrame.allScroll:SetPoint("BOTTOMRIGHT", cardFrame, "BOTTOMRIGHT", -16, 22)
+            end
+        end
+        if cardFrame.hintText then
+            cardFrame.hintText:ClearAllPoints()
+            if isBlizz then
+                cardFrame.hintText:SetPoint("BOTTOMLEFT", cardFrame, "BOTTOMLEFT", 12, 11)
+                cardFrame.hintText:SetPoint("BOTTOMRIGHT", cardFrame, "BOTTOMRIGHT", -12, 11)
+            else
+                cardFrame.hintText:SetPoint("BOTTOMLEFT", cardFrame, "BOTTOMLEFT", 10, 6)
+                cardFrame.hintText:SetPoint("BOTTOMRIGHT", cardFrame, "BOTTOMRIGHT", -10, 6)
+            end
+        end
+        if cardFrame.titleFS and tc then
+            cardFrame.titleFS:SetText("|cff" .. tc.accentHex .. "Voyager:|r |cffFFFFFF" .. VF.L["TIMETABLE_TITLE"] .. "|r")
+        end
+    end
+
+    if settingsFrame then
+        if VF.Theme and VF.Theme.ApplyWindowBackdrop then
+            VF.Theme:ApplyWindowBackdrop(settingsFrame, "window")
+        end
+        if settingsFrame.headerTex then
+            settingsFrame.headerTex:ClearAllPoints()
+            settingsFrame.headerTex:SetPoint("TOPLEFT", settingsFrame, "TOPLEFT", hdrPad, -hdrPad)
+            settingsFrame.headerTex:SetPoint("TOPRIGHT", settingsFrame, "TOPRIGHT", -hdrPad, -hdrPad)
+            if tc and tc.headerBg then
+                settingsFrame.headerTex:SetColorTexture(tc.headerBg[1], tc.headerBg[2], tc.headerBg[3], tc.headerBg[4])
+            end
+        end
+        if settingsFrame.subText then
+            settingsFrame.subText:ClearAllPoints()
+            local subY = isBlizz and -43 or -38
+            settingsFrame.subText:SetPoint("TOPLEFT", settingsFrame, "TOPLEFT", 16, subY)
+            settingsFrame.subText:SetPoint("TOPRIGHT", settingsFrame, "TOPRIGHT", -16, subY)
+        end
+    end
+
+    if onboardFrame and VF.Theme and VF.Theme.ApplyWindowBackdrop then
+        VF.Theme:ApplyWindowBackdrop(onboardFrame, "window")
+    end
+
+    if favHudFrame and VF.Theme and VF.Theme.ApplyWindowBackdrop then
+        VF.Theme:ApplyWindowBackdrop(favHudFrame, "compact")
+    end
+
+    for _, fn in ipairs(appearanceRefreshers) do
+        pcall(fn)
+    end
+
+    local ar, ag, ab, aHex = GetAccentRGB()
+    for _, entry in ipairs(accentTextures) do
+        if entry.tex and entry.tex.SetColorTexture then
+            entry.tex:SetColorTexture(ar, ag, ab, entry.a)
+        end
+    end
+    for _, entry in ipairs(accentVertices) do
+        if entry.tex and entry.tex.SetVertexColor then
+            entry.tex:SetVertexColor(ar, ag, ab, entry.a)
+        end
+    end
+    for _, entry in ipairs(accentBorders) do
+        if entry.frame and entry.frame.SetBackdropBorderColor then
+            entry.frame:SetBackdropBorderColor(ar, ag, ab, entry.a)
+        end
+    end
+    for _, entry in ipairs(accentTexts) do
+        if entry.fs and entry.fs.SetText and entry.fmt then
+            entry.fs:SetText(entry.fmt(aHex))
+        end
+    end
+
+    UpdateModeButtons()
+    if cardFrame and cardFrame:IsShown() then
+        Card:Refresh()
+    end
+    if favHudFrame and favHudFrame:IsShown() and VF.FavoritesHUD and VF.FavoritesHUD.Refresh then
+        VF.FavoritesHUD:Refresh()
+    end
 end
 
 local function CreateSettingsFrame()
@@ -2158,25 +2668,37 @@ local function CreateSettingsFrame()
     f:SetMovable(true)
     f:EnableMouse(true)
     f:RegisterForDrag("LeftButton")
-    f:SetBackdrop({
-        bgFile   = "Interface\\Buttons\\WHITE8x8",
-        edgeFile = "Interface\\Buttons\\WHITE8x8",
-        edgeSize = GetCrispEdgeSize(f),
-    })
-    f:SetBackdropColor(0.06, 0.08, 0.12, 0.97)
-    f:SetBackdropBorderColor(0.85, 0.68, 0.25, 0.85)
+    if VF.Theme and VF.Theme.ApplyWindowBackdrop then
+        VF.Theme:ApplyWindowBackdrop(f, "window")
+    else
+        f:SetBackdrop({
+            bgFile   = "Interface\\Buttons\\WHITE8x8",
+            edgeFile = "Interface\\Buttons\\WHITE8x8",
+            edgeSize = GetCrispEdgeSize(f),
+        })
+        f:SetBackdropColor(0.06, 0.08, 0.12, 0.97)
+        f:SetBackdropBorderColor(0.85, 0.68, 0.25, 0.85)
+    end
     f:SetScript("OnDragStart", function(self) self:StartMoving() end)
     f:SetScript("OnDragStop", function(self) self:StopMovingOrSizing() end)
 
     local hdr = f:CreateTexture(nil, "ARTWORK")
-    hdr:SetPoint("TOPLEFT", 1, -1)
-    hdr:SetPoint("TOPRIGHT", -1, -1)
+    local isBlizz = (VF.Theme and VF.Theme:GetFrameStyle() == "blizzard")
+    local hdrPad = isBlizz and 9 or 1
+    hdr:SetPoint("TOPLEFT", hdrPad, -hdrPad)
+    hdr:SetPoint("TOPRIGHT", -hdrPad, -hdrPad)
     hdr:SetHeight(30)
-    hdr:SetColorTexture(0.10, 0.13, 0.20, 0.96)
+    local tc = (VF.Theme and VF.Theme:GetColors()) or nil
+    if tc and tc.headerBg then
+        hdr:SetColorTexture(tc.headerBg[1], tc.headerBg[2], tc.headerBg[3], tc.headerBg[4])
+    else
+        hdr:SetColorTexture(0.10, 0.13, 0.20, 0.96)
+    end
+    f.headerTex = hdr
 
     local title = f:CreateFontString(nil, "OVERLAY", "GameFontNormal")
     title:SetPoint("LEFT", hdr, "LEFT", 12, 0)
-    title:SetText("|cffE5B842" .. L["SETTINGS_TITLE"] .. "|r  |cff94A3B8v" .. (VF.version or "1.0.1") .. "|r")
+    TrackAccentText(title, function(h) return "|cff" .. h .. L["SETTINGS_TITLE"] .. "|r  |cff94A3B8v" .. (VF.version or "1.0.1") .. "|r" end)
 
     local closeBtn = CreateFrame("Button", nil, f)
     closeBtn:SetSize(22, 22)
@@ -2185,42 +2707,46 @@ local function CreateSettingsFrame()
     closeBtn:SetScript("OnClick", function() VFSettings:Hide() end)
 
     local sub = f:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    sub:SetPoint("TOPLEFT", f, "TOPLEFT", 14, -38)
-    sub:SetPoint("TOPRIGHT", f, "TOPRIGHT", -14, -38)
+    local subY = isBlizz and -43 or -38
+    sub:SetPoint("TOPLEFT", f, "TOPLEFT", 16, subY)
+    sub:SetPoint("TOPRIGHT", f, "TOPRIGHT", -16, subY)
     sub:SetJustifyH("LEFT")
     sub:SetText("|cff94A3B8" .. (L["SET_SUBTITLE"] or "") .. "|r")
+    f.subText = sub
 
     local catBottomY = PopulateCategorizedSettings(f, settingsChecks, -62, 16, 324, 288, 28, 24, "GameFontHighlightSmall")
     local seasonalBottomY = PopulateSeasonalSection(f, settingsChecks, catBottomY + 2, 16, 596, 24, "GameFontHighlightSmall", "GameFontNormalSmall")
-    f:SetHeight(math.max(588, math.ceil(-seasonalBottomY + 128)))
+    local appearanceBottomY = PopulateAppearanceSection(f, seasonalBottomY - 10, 16, 596, "GameFontNormalSmall")
+    f:SetHeight(math.max(660, math.ceil(-appearanceBottomY + 138)))
 
     local botDiv = f:CreateTexture(nil, "ARTWORK")
     botDiv:SetHeight(GetCrispEdgeSize(f))
     botDiv:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", 16, 118)
     botDiv:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -16, 118)
-    botDiv:SetColorTexture(0.85, 0.68, 0.25, 0.28)
+    TrackAccentTex(botDiv, 0.55)
+    f.botDiv = botDiv
 
     local sndLbl = f:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
     sndLbl:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", 16, 92)
-    sndLbl:SetText("|cffE5B842" .. (L["SET_ARRIVAL_SOUND"] or "Departure Sound") .. ":|r")
+    TrackAccentText(sndLbl, function(h) return "|cff" .. h .. (L["SET_ARRIVAL_SOUND"] or "Departure Sound") .. ":|r" end)
     local sndDD = CreateSoundDropdown(f, 165, "arrivalSound", "boat_dock", "SET_ARRIVAL_SOUND", "SET_ARRIVAL_SOUND_TIP")
     sndDD:SetPoint("LEFT", sndLbl, "RIGHT", 8, 0)
 
     local flSndLbl = f:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
     flSndLbl:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", 324, 92)
-    flSndLbl:SetText("|cffE5B842" .. (L["SET_FLIGHT_LAND_SND"] or "Flight Landing Sound") .. ":|r")
+    TrackAccentText(flSndLbl, function(h) return "|cff" .. h .. (L["SET_FLIGHT_LAND_SND"] or "Flight Landing Sound") .. ":|r" end)
     local flSndDD = CreateSoundDropdown(f, 150, "flightLandingSound", "off", "SET_FLIGHT_LAND_SND", "SET_FLIGHT_LAND_SND_TIP")
     flSndDD:SetPoint("LEFT", flSndLbl, "RIGHT", 8, 0)
 
     local langLbl = f:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
     langLbl:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", 16, 60)
-    langLbl:SetText("|cffE5B842" .. (L["SET_LANGUAGE"] or "Interface Language") .. ":|r")
+    TrackAccentText(langLbl, function(h) return "|cff" .. h .. (L["SET_LANGUAGE"] or "Interface Language") .. ":|r" end)
     local langDD = CreateLanguageDropdown(f, 165)
     langDD:SetPoint("LEFT", langLbl, "RIGHT", 8, 0)
 
     local leadLbl = f:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
     leadLbl:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", 324, 60)
-    leadLbl:SetText("|cffE5B842" .. (L["SET_DEPART_LEAD"] or "Alert Lead Time") .. ":|r")
+    TrackAccentText(leadLbl, function(h) return "|cff" .. h .. (L["SET_DEPART_LEAD"] or "Alert Lead Time") .. ":|r" end)
     local leadSl = CreateDepartureLeadSlider(f, 118)
     leadSl:SetPoint("LEFT", leadLbl, "RIGHT", 8, 0)
 
@@ -2228,7 +2754,7 @@ local function CreateSettingsFrame()
     btnDiv:SetHeight(GetCrispEdgeSize(f))
     btnDiv:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", 16, 46)
     btnDiv:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -16, 46)
-    btnDiv:SetColorTexture(0.85, 0.68, 0.25, 0.28)
+    TrackAccentTex(btnDiv, 0.55)
 
     local resetBtn = CreateFrame("Button", nil, f, "BackdropTemplate")
     resetBtn:SetSize(210, 26)
@@ -2254,10 +2780,10 @@ local function CreateSettingsFrame()
         edgeSize = GetCrispEdgeSize(wizBtn),
     })
     wizBtn:SetBackdropColor(0.14, 0.12, 0.08, 0.95)
-    wizBtn:SetBackdropBorderColor(0.85, 0.68, 0.25, 0.80)
+    TrackAccentBorder(wizBtn, 0.80)
     local wTxt = wizBtn:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     wTxt:SetPoint("CENTER")
-    wTxt:SetText("|cffE5B842" .. (L["SET_RUN_WIZARD"] or "Run Welcome Wizard") .. "|r")
+    TrackAccentText(wTxt, function(h) return "|cff" .. h .. (L["SET_RUN_WIZARD"] or "Run Welcome Wizard") .. "|r" end)
     wizBtn:SetScript("OnClick", function()
         VFSettings:Hide()
         if VF.Onboarding and VF.Onboarding.Show then VF.Onboarding:Show() end
@@ -2290,56 +2816,161 @@ local function RegisterBlizzardSettingsPanel()
     local panel = CreateFrame("Frame", "VoyagerForeverBlizzOptionsPanel")
     panel.name = L["ADDON_TITLE"]
 
-    local title = panel:CreateFontString(nil, "ARTWORK", "GameFontNormalLarge")
-    title:SetPoint("TOPLEFT", 16, -16)
-    title:SetText("|cffE5B842" .. L["ADDON_TITLE"] .. "|r  |cff94A3B8v" .. (VF.version or "1.0.1") .. "|r")
+    local sf = CreateFrame("ScrollFrame", nil, panel)
+    sf:SetPoint("TOPLEFT", panel, "TOPLEFT", 0, 0)
+    sf:SetPoint("BOTTOMRIGHT", panel, "BOTTOMRIGHT", -16, 4)
+    sf:EnableMouseWheel(true)
 
-    local sub = panel:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
+    local content = CreateFrame("Frame", nil, sf)
+    content:SetWidth(616)
+    content:SetHeight(660)
+    sf:SetScrollChild(content)
+
+    local sbTrack = CreateFrame("Frame", nil, sf)
+    sbTrack:SetWidth(6)
+    sbTrack:SetPoint("TOPLEFT", sf, "TOPRIGHT", 3, -6)
+    sbTrack:SetPoint("BOTTOMLEFT", sf, "BOTTOMRIGHT", 3, 6)
+    local sbTrackBg = sbTrack:CreateTexture(nil, "BACKGROUND")
+    sbTrackBg:SetAllPoints()
+    sbTrackBg:SetColorTexture(0.09, 0.12, 0.19, 0.72)
+
+    local sbThumb = CreateFrame("Button", nil, sbTrack)
+    sbThumb:SetWidth(6)
+    sbThumb:SetHeight(40)
+    sbThumb:SetPoint("TOP", sbTrack, "TOP", 0, 0)
+    local sbThumbTex = sbThumb:CreateTexture(nil, "OVERLAY")
+    sbThumbTex:SetAllPoints()
+    sbThumbTex:SetColorTexture(0.50, 0.60, 0.75, 0.75)
+
+    local sbDragging = false
+    local sbDragStartY, sbDragStartScroll = 0, 0
+
+    local function UpdateBlizzScrollbar()
+        local viewH = sf:GetHeight() or 0
+        local contH = content:GetHeight() or 0
+        local maxScroll = math.max(0, contH - viewH)
+        if maxScroll <= 1 or viewH <= 10 then
+            sf:SetVerticalScroll(0)
+            sbTrack:Hide()
+            return
+        end
+        sbTrack:Show()
+        local cur = math.max(0, math.min(maxScroll, sf:GetVerticalScroll() or 0))
+        sf:SetVerticalScroll(cur)
+        local trackH = sbTrack:GetHeight() or viewH
+        local thumbH = math.max(26, math.min(trackH, math.floor((viewH / contH) * trackH + 0.5)))
+        sbThumb:SetHeight(thumbH)
+        local avail = math.max(1, trackH - thumbH)
+        local yOff = math.floor((cur / maxScroll) * avail + 0.5)
+        sbThumb:ClearAllPoints()
+        sbThumb:SetPoint("TOP", sbTrack, "TOP", 0, -yOff)
+    end
+
+    sf:SetScript("OnMouseWheel", function(_, delta)
+        CloseAllDropdownMenus()
+        local viewH = sf:GetHeight() or 0
+        local contH = content:GetHeight() or 0
+        local maxScroll = math.max(0, contH - viewH)
+        if maxScroll <= 1 then return end
+        local cur = sf:GetVerticalScroll() or 0
+        local nextVal = math.max(0, math.min(maxScroll, cur - delta * 36))
+        sf:SetVerticalScroll(nextVal)
+        UpdateBlizzScrollbar()
+    end)
+
+    sbThumb:SetScript("OnEnter", function()
+        local r, g, b = GetAccentRGB()
+        sbThumbTex:SetColorTexture(r, g, b, 0.95)
+    end)
+    sbThumb:SetScript("OnLeave", function()
+        if not sbDragging then
+            sbThumbTex:SetColorTexture(0.50, 0.60, 0.75, 0.75)
+        end
+    end)
+    sbThumb:SetScript("OnMouseDown", function(self, btn)
+        if btn ~= "LeftButton" then return end
+        sbDragging = true
+        local _, cy = GetCursorPosition()
+        sbDragStartY = cy / (self:GetEffectiveScale() or 1)
+        sbDragStartScroll = sf:GetVerticalScroll() or 0
+        local r, g, b = GetAccentRGB()
+        sbThumbTex:SetColorTexture(math.min(1, r + 0.08), math.min(1, g + 0.08), math.min(1, b + 0.08), 1.0)
+        self:SetScript("OnUpdate", function()
+            if not sbDragging then return end
+            local viewH = sf:GetHeight() or 0
+            local contH = content:GetHeight() or 0
+            local maxScroll = math.max(0, contH - viewH)
+            local trackH = sbTrack:GetHeight() or viewH
+            local avail = math.max(1, trackH - (sbThumb:GetHeight() or 26))
+            local _, curY = GetCursorPosition()
+            local dy = sbDragStartY - (curY / (self:GetEffectiveScale() or 1))
+            local nextVal = math.max(0, math.min(maxScroll, sbDragStartScroll + (dy / avail) * maxScroll))
+            sf:SetVerticalScroll(nextVal)
+            UpdateBlizzScrollbar()
+        end)
+    end)
+    sbThumb:SetScript("OnMouseUp", function(self)
+        sbDragging = false
+        self:SetScript("OnUpdate", nil)
+        if not self:IsMouseOver() then
+            sbThumbTex:SetColorTexture(0.50, 0.60, 0.75, 0.75)
+        end
+    end)
+
+    sf:SetScript("OnSizeChanged", UpdateBlizzScrollbar)
+    sf:SetScript("OnShow", UpdateBlizzScrollbar)
+
+    local title = content:CreateFontString(nil, "ARTWORK", "GameFontNormalLarge")
+    title:SetPoint("TOPLEFT", 16, -16)
+    TrackAccentText(title, function(h) return "|cff" .. h .. L["ADDON_TITLE"] .. "|r  |cff94A3B8v" .. (VF.version or "1.0.1") .. "|r" end)
+
+    local sub = content:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
     sub:SetPoint("TOPLEFT", title, "BOTTOMLEFT", 0, -6)
     sub:SetWidth(580)
     sub:SetJustifyH("LEFT")
     sub:SetText("|cffA0AEC0" .. (L["SET_SUBTITLE"] or L["SETTINGS_TITLE"]) .. "|r")
 
-    local div = panel:CreateTexture(nil, "ARTWORK")
+    local div = content:CreateTexture(nil, "ARTWORK")
     div:SetHeight(1)
-    div:SetPoint("TOPLEFT", panel, "TOPLEFT", 16, -62)
-    div:SetPoint("TOPRIGHT", panel, "TOPRIGHT", -16, -62)
-    div:SetColorTexture(0.85, 0.68, 0.25, 0.35)
+    div:SetPoint("TOPLEFT", content, "TOPLEFT", 16, -62)
+    div:SetPoint("TOPRIGHT", content, "TOPRIGHT", -16, -62)
+    TrackAccentTex(div, 0.55)
 
-    local catBottomY = PopulateCategorizedSettings(panel, blizzSettingsChecks, -78, 16, 316, 284, 30, 26, "GameFontHighlightSmall")
-    local bottomY = PopulateSeasonalSection(panel, blizzSettingsChecks, catBottomY + 2, 16, 584, 26, "GameFontHighlightSmall", "GameFontNormal")
+    local catBottomY = PopulateCategorizedSettings(content, blizzSettingsChecks, -78, 16, 316, 284, 30, 26, "GameFontHighlightSmall")
+    local seasonalBottomY = PopulateSeasonalSection(content, blizzSettingsChecks, catBottomY + 2, 16, 584, 26, "GameFontHighlightSmall", "GameFontNormal")
+    local bottomY = PopulateAppearanceSection(content, seasonalBottomY - 10, 16, 584, "GameFontNormal")
 
-    local sndLbl = panel:CreateFontString(nil, "ARTWORK", "GameFontNormal")
-    sndLbl:SetPoint("TOPLEFT", panel, "TOPLEFT", 16, bottomY - 6)
-    sndLbl:SetText("|cffE5B842" .. (L["SET_ARRIVAL_SOUND"] or "Departure Sound") .. ":|r")
-    local sndDD = CreateSoundDropdown(panel, 165, "arrivalSound", "boat_dock", "SET_ARRIVAL_SOUND", "SET_ARRIVAL_SOUND_TIP")
+    local sndLbl = content:CreateFontString(nil, "ARTWORK", "GameFontNormal")
+    sndLbl:SetPoint("TOPLEFT", content, "TOPLEFT", 16, bottomY - 6)
+    TrackAccentText(sndLbl, function(h) return "|cff" .. h .. (L["SET_ARRIVAL_SOUND"] or "Departure Sound") .. ":|r" end)
+    local sndDD = CreateSoundDropdown(content, 165, "arrivalSound", "boat_dock", "SET_ARRIVAL_SOUND", "SET_ARRIVAL_SOUND_TIP")
     sndDD:SetPoint("LEFT", sndLbl, "RIGHT", 8, 0)
 
-    local flSndLbl = panel:CreateFontString(nil, "ARTWORK", "GameFontNormal")
-    flSndLbl:SetPoint("TOPLEFT", panel, "TOPLEFT", 316, bottomY - 6)
-    flSndLbl:SetText("|cffE5B842" .. (L["SET_FLIGHT_LAND_SND"] or "Flight Landing Sound") .. ":|r")
-    local flSndDD = CreateSoundDropdown(panel, 155, "flightLandingSound", "off", "SET_FLIGHT_LAND_SND", "SET_FLIGHT_LAND_SND_TIP")
+    local flSndLbl = content:CreateFontString(nil, "ARTWORK", "GameFontNormal")
+    flSndLbl:SetPoint("TOPLEFT", content, "TOPLEFT", 316, bottomY - 6)
+    TrackAccentText(flSndLbl, function(h) return "|cff" .. h .. (L["SET_FLIGHT_LAND_SND"] or "Flight Landing Sound") .. ":|r" end)
+    local flSndDD = CreateSoundDropdown(content, 155, "flightLandingSound", "off", "SET_FLIGHT_LAND_SND", "SET_FLIGHT_LAND_SND_TIP")
     flSndDD:SetPoint("LEFT", flSndLbl, "RIGHT", 8, 0)
 
-    local langLbl = panel:CreateFontString(nil, "ARTWORK", "GameFontNormal")
-    langLbl:SetPoint("TOPLEFT", panel, "TOPLEFT", 16, bottomY - 38)
-    langLbl:SetText("|cffE5B842" .. (L["SET_LANGUAGE"] or "Interface Language") .. ":|r")
-    local langDD = CreateLanguageDropdown(panel, 165)
+    local langLbl = content:CreateFontString(nil, "ARTWORK", "GameFontNormal")
+    langLbl:SetPoint("TOPLEFT", content, "TOPLEFT", 16, bottomY - 38)
+    TrackAccentText(langLbl, function(h) return "|cff" .. h .. (L["SET_LANGUAGE"] or "Interface Language") .. ":|r" end)
+    local langDD = CreateLanguageDropdown(content, 165)
     langDD:SetPoint("LEFT", langLbl, "RIGHT", 8, 0)
 
-    local leadLbl = panel:CreateFontString(nil, "ARTWORK", "GameFontNormal")
-    leadLbl:SetPoint("TOPLEFT", panel, "TOPLEFT", 316, bottomY - 38)
-    leadLbl:SetText("|cffE5B842" .. (L["SET_DEPART_LEAD"] or "Alert Lead Time") .. ":|r")
-    local leadSl = CreateDepartureLeadSlider(panel, 118)
+    local leadLbl = content:CreateFontString(nil, "ARTWORK", "GameFontNormal")
+    leadLbl:SetPoint("TOPLEFT", content, "TOPLEFT", 316, bottomY - 38)
+    TrackAccentText(leadLbl, function(h) return "|cff" .. h .. (L["SET_DEPART_LEAD"] or "Alert Lead Time") .. ":|r" end)
+    local leadSl = CreateDepartureLeadSlider(content, 118)
     leadSl:SetPoint("LEFT", leadLbl, "RIGHT", 8, 0)
 
-    local resetBtn = CreateFrame("Button", nil, panel, "UIPanelButtonTemplate")
+    local resetBtn = CreateFrame("Button", nil, content, "UIPanelButtonTemplate")
     resetBtn:SetSize(210, 26)
-    resetBtn:SetPoint("TOPLEFT", panel, "TOPLEFT", 16, bottomY - 72)
+    resetBtn:SetPoint("TOPLEFT", content, "TOPLEFT", 16, bottomY - 72)
     resetBtn:SetText(L["SET_RESET_POS"])
     resetBtn:SetScript("OnClick", ResetAllPositions)
 
-    local wizBtn = CreateFrame("Button", nil, panel, "UIPanelButtonTemplate")
+    local wizBtn = CreateFrame("Button", nil, content, "UIPanelButtonTemplate")
     wizBtn:SetSize(210, 26)
     wizBtn:SetPoint("LEFT", resetBtn, "RIGHT", 14, 0)
     wizBtn:SetText(L["SET_RUN_WIZARD"] or "Run Welcome Wizard")
@@ -2347,12 +2978,19 @@ local function RegisterBlizzardSettingsPanel()
         if VF.Onboarding and VF.Onboarding.Show then VF.Onboarding:Show() end
     end)
 
+    content:SetHeight(math.max(660, math.ceil(-(bottomY - 116))))
+
     panel:SetScript("OnShow", function()
         SyncAllSettingCheckboxes()
-        VF:ApplyFontToHierarchy(panel)
+        VF:ApplyFontToHierarchy(content)
+        sf:SetVerticalScroll(0)
+        UpdateBlizzScrollbar()
+    end)
+    panel:SetScript("OnHide", function()
+        CloseAllDropdownMenus()
     end)
 
-    VF:ApplyFontToHierarchy(panel)
+    VF:ApplyFontToHierarchy(content)
 
     if _G.Settings and _G.Settings.RegisterCanvasLayoutCategory and _G.Settings.RegisterAddOnCategory then
         local category = _G.Settings.RegisterCanvasLayoutCategory(panel, L["ADDON_TITLE"])
@@ -2408,7 +3046,7 @@ end
 -- ============================================================================
 VF.Onboarding = {}
 local Onboarding = VF.Onboarding
-local onboardFrame = nil
+onboardFrame = nil
 local selectedPreset = "both"
 
 local PRESET_CARDS = {
@@ -2512,13 +3150,17 @@ local function CreateOnboardingFrame()
     f:SetMovable(true)
     f:EnableMouse(true)
     f:RegisterForDrag("LeftButton")
-    f:SetBackdrop({
-        bgFile   = "Interface\\Buttons\\WHITE8x8",
-        edgeFile = "Interface\\Buttons\\WHITE8x8",
-        edgeSize = GetCrispEdgeSize(f),
-    })
-    f:SetBackdropColor(0.05, 0.07, 0.11, 0.98)
-    f:SetBackdropBorderColor(0.85, 0.68, 0.25, 0.90)
+    if VF.Theme and VF.Theme.ApplyWindowBackdrop then
+        VF.Theme:ApplyWindowBackdrop(f, "window")
+    else
+        f:SetBackdrop({
+            bgFile   = "Interface\\Buttons\\WHITE8x8",
+            edgeFile = "Interface\\Buttons\\WHITE8x8",
+            edgeSize = GetCrispEdgeSize(f),
+        })
+        f:SetBackdropColor(0.05, 0.07, 0.11, 0.98)
+        f:SetBackdropBorderColor(0.85, 0.68, 0.25, 0.90)
+    end
     f:SetScript("OnDragStart", function(self) self:StartMoving() end)
     f:SetScript("OnDragStop", function(self) self:StopMovingOrSizing() end)
     if UISpecialFrames then
@@ -2914,7 +3556,7 @@ end
 -- ============================================================================
 VF.FavoritesHUD = {}
 local FavHUD = VF.FavoritesHUD
-local favHudFrame = nil
+favHudFrame = nil
 local favHudRows = {}
 local favHudTicker = nil
 local inEditMode = false
@@ -2968,6 +3610,9 @@ local function CreateFavHudFrame()
     f:Hide()
     VF:ApplyFontToHierarchy(f)
     favHudFrame = f
+    if VF.Theme and VF.Theme.ApplyWindowBackdrop then
+        VF.Theme:ApplyWindowBackdrop(f, "compact")
+    end
     return f
 end
 
@@ -3025,6 +3670,9 @@ function FavHUD:Refresh()
     local f = CreateFavHudFrame()
     local L = VF.L
     local transports = (VF.Data and VF.Data.Transports) or {}
+    local tc = (VF.Theme and VF.Theme.GetColors and VF.Theme:GetColors()) or nil
+    local hBg = (tc and tc.headerBg) or { 0.11, 0.14, 0.22, 0.90 }
+    local rBg = (tc and tc.rowBg) or { 0.08, 0.10, 0.16, 0.72 }
     local idx = 0
     local y = 0
 
@@ -3055,7 +3703,8 @@ function FavHUD:Refresh()
                         r.accent:SetColorTexture(0.22, 0.85, 0.46, 0.95)
                         r.rightFS:SetText("|cff38D975" .. VF:FormatTime(depSec or 0) .. "|r")
                     else
-                        r.accent:SetColorTexture(0.90, 0.72, 0.25, 0.90)
+                        local ar, ag, ab = GetAccentRGB()
+                        r.accent:SetColorTexture(ar, ag, ab, 0.90)
                         r.rightFS:SetText("|cff66CCFF" .. VF:FormatTime(arrSec) .. "|r")
                     end
                 else
@@ -3128,6 +3777,14 @@ function FavHUD:Init()
 end
 
 VF:RegisterGameEvent("PLAYER_LOGIN", function()
+    if VF.Theme and VF.Theme.RegisterListener then
+        VF.Theme:RegisterListener(function()
+            ApplyCardThemeVisuals()
+            if Card and Card.Refresh and cardFrame and cardFrame:IsShown() then
+                Card:Refresh()
+            end
+        end)
+    end
     CreateMinimapButton()
     RegisterBlizzardSettingsPanel()
     if VF.FavoritesHUD and VF.FavoritesHUD.Init then VF.FavoritesHUD:Init() end

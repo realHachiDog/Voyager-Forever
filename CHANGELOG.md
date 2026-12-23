@@ -1,3 +1,21 @@
+### Voyager: Forever — Unreleased
+
+- **New — Appearance & Theme System (`Core\Theme.lua`, `Core\Database.lua`, `UI\TimetableCard.lua`, `UI\TransitTimerBar.lua`, `Modules\ElvUISkin.lua`):**
+  - Added selectable **Frame Styles** (`Modern Flat` and `Blizzard Classic`) and **8 Color Themes** (`Voyager Classic`, `Class Color (Auto)`, `Alliance Royal`, `Horde Crimson`, `Midnight Obsidian`, `Emerald Grove`, `Tavern Parchment`, and `Custom` via the native `ColorPickerFrame`).
+  - Wired live **Accent** tracking across tabs, hover highlights, scrollbar thumb, dropdown arrows/borders/highlights, slider thumb, section titles, divider lines, `FavHUD` accent strip, and `TimerBar` riding/waiting colors, with `Reset Theme` and automatic `ElvUISkin` yielding when a custom style/preset is selected.
+  - Polished `Blizzard Classic` rendering (`WHITE8x8` background preventing double-darkening, `edgeSize = 28` / `insets = 8` windows, `edgeSize = 14` / `insets = 4` compact/bars, adjusted inner header/scroll/hint padding, theme-tinted Timetable row/header backgrounds, dark `BackdropTemplate` `Reset Theme` button, and fixed `SEASONAL UI DECORATIONS` ↔ `APPEARANCE & THEME` vertical spacing).
+  - Fixed a Lua 5.1 multi-return `and` bug in `GetPlayerClassRGB()` so `Class Color (Auto)` reads the player's actual class token correctly.
+- **New — Scrollable Blizzard Options Panel (`UI\TimetableCard.lua`):**
+  - Wrapped the **ESC → Options → AddOns → Voyager: Forever** panel contents in a `ScrollFrame` with a custom 6px accent scrollbar (mouse wheel + drag support) so nothing overflows off the bottom.
+  - Reparented all 5 dropdown menus to `UIParent` with `SetClampedToScreen(true)` and `OnHide` cleanup so menus never get clipped by the `ScrollFrame` or linger after closing.
+- **New — Once-per-Session P2P New Version Detection (`Core\GossipEngine.lua`):**
+  - Piggybacks `|v=<version>` onto outbound `VYF1` `S` packets (alongside existing `R` packets) with strict SemVer validation (`maj: 1–9`, `min: 0–99`, `pat: 0–999`), zero extra `YELL` traffic, and full backwards compatibility with `v1.0.0–v1.0.5`.
+  - Prints a localized chat notification once per session when a newer version is observed, adds a throttled `k=1` suppressed `GUILD` `V` reply for older peers, and exposes `Gossip:GetHighestSeenVersion()`.
+- **Localization:**
+  - Updated all **11 supported languages** (`enUS`, `huHU`, `deDE`, `frFR`, `esES`, `itIT`, `ptBR`, `ruRU`, `koKR`, `zhCN`, `zhTW`) at exact `188/188` key parity (19 new theme & version-check keys).
+
+---
+
 ### Voyager: Forever — v1.0.5
 
 - **New — 3-Tier Freshness & Drift Indicators (Green / Amber / Red) with 6-Hour Local Retention (`Core\Database.lua`, `UI\TimetableCard.lua`, `Modules\WorldMapPins.lua`, `Modules\OpenMapBridge.lua`, `Core\Init.lua`):**
