@@ -190,4 +190,7 @@ VF.Locales["esES"] = {
     THEME_SWATCH_BAR         = "Barra",
     THEME_RESET_BTN          = "Restablecer",
     NEW_VERSION_NOTIFY       = "Nueva versión disponible: |cff38D975v%s|r (tienes v%s). ¡Actualiza!",
+    SET_WHISPER_SYNC         = "Descubrimiento solo (susurro)",
+    SET_WHISPER_SYNC_TIP     = "Encuentra a otros jugadores de Voyager mediante susurros ocultos de addon cuando faltan rutas. Se detiene al estar actualizado y filtra errores sin conexión.",
+    SET_SYNC_CONFIRM_WHISPER = "Al desactivar el descubrimiento solo no se buscarán jugadores de Voyager lejanos por susurro oculto. Sin hermandad, el horario puede tardar más en llenarse.\n\n¿Desactivar de todos modos?",
 }

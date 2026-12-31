@@ -190,4 +190,7 @@ VF.Locales["deDE"] = {
     THEME_SWATCH_BAR         = "Timer-Leiste",
     THEME_RESET_BTN          = "Zurücksetzen",
     NEW_VERSION_NOTIFY       = "Neuere Version verfügbar: |cff38D975v%s|r (installiert: v%s). Bitte aktualisieren!",
+    SET_WHISPER_SYNC         = "Solo-Flüster-Suche",
+    SET_WHISPER_SYNC_TIP     = "Findet andere Voyager-Spieler per unsichtbarem Addon-Flüstern, wenn Routen fehlen. Stoppt automatisch bei aktuellem Fahrplan; Offline-Meldungen werden gefiltert.",
+    SET_SYNC_CONFIRM_WHISPER = "Ohne Solo-Flüster-Suche werden entfernte Voyager-Spieler nicht mehr per Addon-Flüstern gesucht. Ohne Gilde kann der Fahrplan länger leer bleiben.\n\nTrotzdem deaktivieren?",
 }

@@ -5,7 +5,7 @@ _G.VoyagerForever = VF
 local legacyGetAddOnMetadata = rawget(_G, "GetAddOnMetadata")
 local tocVersion = (C_AddOns and C_AddOns.GetAddOnMetadata and C_AddOns.GetAddOnMetadata(ADDON_NAME, "Version"))
     or (legacyGetAddOnMetadata and legacyGetAddOnMetadata(ADDON_NAME, "Version"))
-VF.version = (tocVersion and tocVersion ~= "" and tocVersion) or "1.0.5"
+VF.version = (tocVersion and tocVersion ~= "" and tocVersion) or "1.0.6"
 VF.ADDON_NAME = ADDON_NAME
 VF.PREFIX = "VYF1"
 VF.ARROW_ICON = "|TInterface\\AddOns\\VoyagerForever\\Media\\caret_right.tga:10:10:0:-1:64:64:0:64:0:64:165:185:210|t"
@@ -324,9 +324,24 @@ SlashCmdList["VOYAGERFOREVER"] = function(msg)
             end
         end
         local stats = (VF.Gossip and VF.Gossip.GetStats and VF.Gossip:GetStats()) or {}
-        VF:Print(string.format("v%s | Ruleset: %s | Routes: %d (%d fresh, %d stale, %d rough) | YELLs/1h: %d/%d | RX: %d",
+        VF:Print(string.format("v%s | Ruleset: %s | Routes: %d (%d fresh, %d stale, %d rough) | YELLs/1h: %d/%d | RX: %d | Peers: %d | Whispers: %d/%d",
             VF.version, VF:GetRulesetKey(), count, fresh, stale, old,
-            stats.yellsLastHour or 0, stats.yellHourlyMax or 6, stats.rxCount or 0))
+            stats.yellsLastHour or 0, stats.yellHourlyMax or 6, stats.rxCount or 0,
+            stats.peerBookCount or 0, stats.whisperTx or 0, stats.whisperRx or 0))
+    elseif cmd == "peers" then
+        local info = (VF.Gossip and VF.Gossip.GetPeerDebugInfo and VF.Gossip:GetPeerDebugInfo()) or {}
+        VF:Print(string.format("Peers: %d known | Candidates: %d queued | Probed today: %d | Fresh routes: %d | Whispers TX/RX: %d/%d",
+            info.peerBookCount or 0, info.candidateCount or 0, info.probedToday or 0,
+            info.freshRoutes or 0, info.whisperTx or 0, info.whisperRx or 0))
+        if info.recentPeers and #info.recentPeers > 0 then
+            local parts = {}
+            for i = 1, math.min(10, #info.recentPeers) do
+                local p = info.recentPeers[i]
+                local mins = math.max(0, math.floor((GetServerTime() - (p.ts or 0)) / 60))
+                parts[#parts + 1] = string.format("%s (%dm)", tostring(p.name), mins)
+            end
+            VF:Print("Recent peers: " .. table.concat(parts, ", "))
+        end
     elseif cmd == "drift" then
         if VF.Transit and VF.Transit.PrintDriftReport then
             VF.Transit:PrintDriftReport()

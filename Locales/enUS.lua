@@ -190,4 +190,7 @@ VF.Locales["enUS"] = {
     THEME_SWATCH_BAR         = "Timer Bar",
     THEME_RESET_BTN          = "Reset Theme",
     NEW_VERSION_NOTIFY       = "Newer version available: |cff38D975v%s|r (you have v%s). Please update!",
+    SET_WHISPER_SYNC         = "Solo Whisper Discovery",
+    SET_WHISPER_SYNC_TIP     = "Finds other Voyager players via invisible addon whispers when your timetable is missing routes. Stops automatically once schedules are fresh; offline errors are filtered.",
+    SET_SYNC_CONFIRM_WHISPER = "Disabling Solo Whisper Discovery stops finding distant Voyager players via hidden addon whispers. While unguilded or outside major hubs, timetables may stay empty longer.\n\nDisable Solo Whisper Discovery anyway?",
 }

@@ -190,4 +190,7 @@ VF.Locales["itIT"] = {
     THEME_SWATCH_BAR         = "Barra",
     THEME_RESET_BTN          = "Ripristina",
     NEW_VERSION_NOTIFY       = "Nuova versione disponibile: |cff38D975v%s|r (hai la v%s). Aggiorna!",
+    SET_WHISPER_SYNC         = "Ricerca solo (sussurro)",
+    SET_WHISPER_SYNC_TIP     = "Trova altri giocatori Voyager tramite sussurri addon invisibili quando mancano rotte. Si ferma automaticamente quando gli orari sono aggiornati e filtra gli errori offline.",
+    SET_SYNC_CONFIRM_WHISPER = "Disattivando la ricerca solo non verranno cercati giocatori Voyager lontani tramite sussurro addon. Senza gilda, gli orari potrebbero restare vuoti più a lungo.\n\nDisattivare comunque?",
 }

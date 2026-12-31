@@ -190,4 +190,7 @@ VF.Locales["ptBR"] = {
     THEME_SWATCH_BAR         = "Barra",
     THEME_RESET_BTN          = "Redefinir",
     NEW_VERSION_NOTIFY       = "Nova versão disponível: |cff38D975v%s|r (você tem v%s). Atualize!",
+    SET_WHISPER_SYNC         = "Descoberta solo (sussurro)",
+    SET_WHISPER_SYNC_TIP     = "Encontra outros jogadores do Voyager via sussurros ocultos de addon quando faltam rotas. Para automaticamente quando atualizado e filtra erros offline.",
+    SET_SYNC_CONFIRM_WHISPER = "Desativar a descoberta solo impede encontrar jogadores do Voyager distantes via sussurro oculto. Sem guilda, os horários podem demorar mais para preencher.\n\nDesativar mesmo assim?",
 }

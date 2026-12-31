@@ -190,4 +190,7 @@ VF.Locales["frFR"] = {
     THEME_SWATCH_BAR         = "Barre",
     THEME_RESET_BTN          = "Réinitialiser",
     NEW_VERSION_NOTIFY       = "Nouvelle version disponible : |cff38D975v%s|r (installée : v%s). Pensez à mettre à jour !",
+    SET_WHISPER_SYNC         = "Découverte solo (chuchot.)",
+    SET_WHISPER_SYNC_TIP     = "Trouve d'autres joueurs Voyager via des chuchotements d'addon invisibles lorsqu'il manque des trajets. S'arrête automatiquement une fois à jour ; filtre les erreurs hors ligne.",
+    SET_SYNC_CONFIRM_WHISPER = "Désactiver la découverte solo empêche de trouver des joueurs Voyager éloignés par chuchotement d'addon. Hors guilde, les horaires peuvent rester vides plus longtemps.\n\nDésactiver quand même ?",
 }

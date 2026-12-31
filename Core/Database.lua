@@ -17,6 +17,8 @@ function Database:Init()
     db.driftSamples = db.driftSamples or {}
     db.flightTimes = db.flightTimes or {}
     db.favorites = db.favorites or {}
+    db.peerBook = db.peerBook or {}
+    db.probedPeers = db.probedPeers or {}
     db.settings = db.settings or {}
     local DEFAULTS = {
         showTimerBar          = true,
@@ -41,9 +43,10 @@ function Database:Init()
         enableNavClick        = true,
         showSeasonalEffects   = true,
         seasonalThemeOverride = "auto",
-        enableP2PSync         = true,
-        enablePublicYellSync  = true,
-        enableExternalHarvest = true,
+        enableP2PSync          = true,
+        enablePublicYellSync   = true,
+        enableWhisperDiscovery = true,
+        enableExternalHarvest  = true,
         arrivalSound          = "boat_dock",
         departureSoundLeadSec = 20,
         flightLandingSound    = "off",
@@ -117,6 +120,52 @@ function Database:PruneExpired()
             seen[list[i].k] = nil
         end
     end
+
+    -- Prune peerBook (21d TTL, 200 cap per scope) & probedPeers (30d TTL, 3000 cap per scope)
+    local function PruneScopedTimestamps(root, ttlSec, maxCount)
+        if type(root) ~= "table" then return end
+        for _, scopeTbl in pairs(root) do
+            if type(scopeTbl) == "table" then
+                local items = {}
+                for k, ts in pairs(scopeTbl) do
+                    if type(ts) == "number" and (now - ts) <= ttlSec then
+                        items[#items + 1] = { k = k, t = ts }
+                    else
+                        scopeTbl[k] = nil
+                    end
+                end
+                if #items > maxCount then
+                    table.sort(items, function(a, b) return a.t > b.t end)
+                    for i = maxCount + 1, #items do
+                        scopeTbl[items[i].k] = nil
+                    end
+                end
+            end
+        end
+    end
+    PruneScopedTimestamps(VF.db.peerBook, 21 * 86400, 200)
+    PruneScopedTimestamps(VF.db.probedPeers, 30 * 86400, 3000)
+end
+
+function Database:GetPeerScopeKey()
+    local faction = (UnitFactionGroup and UnitFactionGroup("player")) or "Neutral"
+    return VF:GetRulesetKey() .. ":" .. tostring(faction)
+end
+
+function Database:GetPeerBook()
+    if not VF.db then self:Init() end
+    VF.db.peerBook = VF.db.peerBook or {}
+    local scope = self:GetPeerScopeKey()
+    VF.db.peerBook[scope] = VF.db.peerBook[scope] or {}
+    return VF.db.peerBook[scope]
+end
+
+function Database:GetProbedPeers()
+    if not VF.db then self:Init() end
+    VF.db.probedPeers = VF.db.probedPeers or {}
+    local scope = self:GetPeerScopeKey()
+    VF.db.probedPeers[scope] = VF.db.probedPeers[scope] or {}
+    return VF.db.probedPeers[scope]
 end
 
 function Database:HasGossipSeen(key, cooldownSec)

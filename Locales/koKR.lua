@@ -190,4 +190,7 @@ VF.Locales["koKR"] = {
     THEME_SWATCH_BAR         = "타이머 바",
     THEME_RESET_BTN          = "초기화",
     NEW_VERSION_NOTIFY       = "새 버전 사용 가능: |cff38D975v%s|r (현재 v%s). 업데이트해 주세요!",
+    SET_WHISPER_SYNC         = "솔로 귓속말 탐색",
+    SET_WHISPER_SYNC_TIP     = "시간표가 비어 있을 때 숨겨진 애드온 귓속말로 다른 Voyager 플레이어를 찾습니다. 최신 상태가 되면 자동으로 멈추고 오프라인 오류를 숨깁니다.",
+    SET_SYNC_CONFIRM_WHISPER = "솔로 귓속말 탐색을 끄면 멀리 있는 Voyager 플레이어를 애드온 귓속말로 찾지 않습니다. 길드가 없는 경우 시간표가 더 오래 비어 있을 수 있습니다.\n\n그래도 끄시겠습니까?",
 }

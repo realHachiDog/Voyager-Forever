@@ -16,6 +16,11 @@ local tooltipTicker = nil
 local activeTooltipState = nil -- { tr = ..., side = ..., lineIdx = ... }
 local zoneNameCache = {}
 
+local function IsSecret(v)
+    local fn = rawget(_G, "issecretvalue")
+    return fn and fn(v) or false
+end
+
 -- Maps city/harbor uiMapIDs to the outdoor zone names OpenMap displays in "To <Zone>" tooltips
 local ZONE_ALIASES = {
     [1453] = { "elwynn forest", "stormwind", "stormwind city", "stormwind harbor" },
@@ -157,7 +162,8 @@ local function HookGameTooltip(api)
         local line2FS = _G["GameTooltipTextLeft2"]
         local line1 = line1FS and line1FS:GetText()
         local line2 = line2FS and line2FS:GetText()
-        if not line1 or not line2 then return end
+        if not line1 or not line2 or IsSecret(line1) or IsSecret(line2) then return end
+        if type(line1) ~= "string" or type(line2) ~= "string" then return end
 
         local low1 = string.lower(line1)
         local kindHint = nil
@@ -201,7 +207,7 @@ local function HookGameTooltip(api)
         for i = 1, numLines do
             local fs = _G["GameTooltipTextLeft" .. i]
             local txt = fs and fs:GetText()
-            if txt and string.find(txt, "Voyager: Forever", 1, true) then
+            if txt and not IsSecret(txt) and type(txt) == "string" and string.find(txt, "Voyager: Forever", 1, true) then
                 return
             end
         end

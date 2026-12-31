@@ -190,4 +190,7 @@ VF.Locales["zhCN"] = {
     THEME_SWATCH_BAR         = "计时条",
     THEME_RESET_BTN          = "重置主题",
     NEW_VERSION_NOTIFY       = "发现新版本：|cff38D975v%s|r（当前 v%s）。请及时更新！",
+    SET_WHISPER_SYNC         = "单人密语发现",
+    SET_WHISPER_SYNC_TIP     = "当航线时间表缺失时，通过隐藏插件密语寻找其他 Voyager 玩家。数据更新后自动停止，并过滤离线提示。",
+    SET_SYNC_CONFIRM_WHISPER = "关闭单人密语发现后，将不再通过隐藏插件密语寻找远处的 Voyager 玩家。无公会时时间表可能更久为空。\n\n确定仍要关闭吗？",
 }

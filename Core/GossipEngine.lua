@@ -21,6 +21,30 @@ local YELL_CARRY_MIN    = 15    -- 15s min gap for 1 Store-Carry-Forward retry
 local YELL_HOURLY_MAX   = 6     -- Hard cap: 6 YELL / hour total
 local YELL_SILENCE_WIN  = 60    -- 60s silence for unsolicited REQ/gossip
 
+-- Solo Whisper Peer Discovery & Anti-Ping-Pong Limits
+local PEER_BOOK_MAX              = 200
+local PROBED_MAX                 = 3000
+local PROBED_TTL                 = 30 * 86400
+local MAX_CANDIDATES             = 300
+local BOOK_SEND_MAX              = 18
+local BOOK_RECENT_TTL            = 14 * 86400
+local WHISPER_CONTACT_INTERVAL   = 10
+local WHISPER_PROBE_INTERVAL     = 18
+local WHISPER_PROBE_DAY_CAP      = 300
+local WHISPER_CONTACT_COOLDOWN   = 1200  -- 20m per known peer
+local WHISPER_REQ_COOLDOWN       = 600   -- 10m outbound REQ cooldown per player
+local WHISPER_REPLY_COOLDOWN     = 120   -- 2m inbound REQ reply cooldown per sender
+local BOOK_SEND_COOLDOWN         = 21600 -- 6h peer-book send cooldown per target
+local STRANGER_SATISFIED_COOLDOWN = 1800 -- 30m pause on stranger probing after a reply
+local CONTACT_SATISFIED_COOLDOWN  = 300  -- 5m pause on contact probing after a reply
+local HUB_MAPS = {
+    [1453] = true, [1455] = true, [1457] = true, -- Stormwind, Ironforge, Darnassus
+    [1454] = true, [1458] = true, [1456] = true, -- Orgrimmar, Undercity, Thunder Bluff
+    [1437] = true, [1439] = true, [1438] = true, -- Wetlands, Darkshore, Teldrassil
+    [1445] = true, [1434] = true, [1413] = true, -- Dustwallow, STV, Barrens
+    [1446] = true, [1424] = true,                -- Tanaris, Hillsbrad
+}
+
 -- Runtime state (zero globals, zero frame taint)
 local yellTimestamps     = {}
 local lastCarryRetryAt   = 0
@@ -42,6 +66,99 @@ local highestSeenVersion   = nil
 local lastVersionPingAt    = 0
 local lastHeardVersionAt   = 0
 
+-- Whisper Discovery Runtime State
+local candidates           = {} -- [shortName] = { pri = 0..2, at = GetTime() }
+local candidateCount       = 0
+local recentWhispered      = {} -- [shortLower] = GetTime() (for localized NotFound filter)
+local lastOutboundReqAt    = {} -- [shortLower] = GetTime()
+local lastInboundReplyAt   = {} -- [senderKey] = GetTime()
+local lastBookSentAt       = {} -- [shortLower] = GetTime()
+local lastHubYellAt        = {} -- [mapID] = GetTime()
+local lastGroupReqAt       = 0
+local lastBNetReqAt        = 0
+local lastSuccessfulSyncAt = 0
+local lastContactTickAt    = 0
+local lastProbeTickAt      = 0
+local whisperTx            = 0
+local whisperRx            = 0
+local probedToday          = 0
+local probedDayKey         = ""
+local discoveryTicker      = nil
+local notFoundFilterAdded  = false
+local issecretvalueFn      = rawget(_G, "issecretvalue")
+
+local function IsSecret(v)
+    return type(issecretvalueFn) == "function" and issecretvalueFn(v) or false
+end
+
+local function IsSameRealmSender(sender)
+    if type(sender) ~= "string" or sender == "" then return false end
+    local realm = string.match(sender, "%-(.+)$")
+    if not realm then return true end
+    local mine = GetNormalizedRealmName and GetNormalizedRealmName()
+    return mine ~= nil and realm == mine
+end
+
+local function IsDiscoveryEnabled()
+    if VF.db and VF.db.settings then
+        if VF.db.settings.enableP2PSync == false or VF.db.settings.enableWhisperDiscovery == false then
+            return false
+        end
+    end
+    return true
+end
+
+local function IsPlayerInInstanceSafe()
+    if not IsInInstance then return false end
+    local inside, kind = IsInInstance()
+    return inside == true and kind ~= "none"
+end
+
+local function CheckDayRollover()
+    local dKey = (type(date) == "function" and date("%Y-%m-%d")) or "day"
+    if probedDayKey ~= dKey then
+        probedDayKey = dKey
+        probedToday = 0
+    end
+end
+
+local function BuildNotFoundPattern()
+    local fmt = rawget(_G, "ERR_CHAT_PLAYER_NOT_FOUND_S")
+    if type(fmt) ~= "string" or fmt == "" then
+        return "^No player named '(.+)' is currently playing%.$"
+    end
+    local escaped = string.gsub(fmt, "([%(%)%.%%%+%-%*%?%[%]%^%$])", "%%%1")
+    local pat = string.gsub(escaped, "%%%%s", "(.+)")
+    return "^" .. pat .. "$"
+end
+
+local NOT_FOUND_PATTERN = BuildNotFoundPattern()
+
+local function NotFoundFilter(_, _, msg)
+    if IsSecret(msg) or type(msg) ~= "string" then return false end
+    local name = string.match(msg, NOT_FOUND_PATTERN)
+    if not name or name == "" then return false end
+    local now = GetTime()
+    for k, ts in pairs(recentWhispered) do
+        if (now - ts) > 12 then recentWhispered[k] = nil end
+    end
+    local shortLow = string.lower(VF:ShortName(name) or name)
+    if recentWhispered[shortLow] and (now - recentWhispered[shortLow]) <= 12 then
+        return true
+    end
+    return false
+end
+
+local function RegisterNotFoundFilter()
+    if notFoundFilterAdded then return end
+    notFoundFilterAdded = true
+    local addFilter = (type(ChatFrameUtil) == "table" and ChatFrameUtil.AddMessageEventFilter)
+        or rawget(_G, "ChatFrame_AddMessageEventFilter")
+    if type(addFilter) == "function" then
+        pcall(addFilter, "CHAT_MSG_SYSTEM", NotFoundFilter)
+    end
+end
+
 -- Compact routeId <-> numeric short code & deterministic bit index mapping
 local routeToShort, shortToRoute, orderedRoutes, routeToBit = {}, {}, {}, {}
 local function BuildRouteCodes()
@@ -58,6 +175,18 @@ local function BuildRouteCodes()
         shortToRoute[num] = rId
         routeToBit[rId] = i - 1 -- 0-based bit index for REQ missingBitmask
     end
+end
+
+local function CountFreshRoutes()
+    local nowServer = GetServerTime()
+    local fresh = 0
+    for _, rId in ipairs(orderedRoutes) do
+        local s = VF.Database and VF.Database:GetSighting(rId)
+        if s and s.verified and s.seenAt and (nowServer - s.seenAt) <= FRESH_AGE_SEC then
+            fresh = fresh + 1
+        end
+    end
+    return fresh
 end
 
 -- Deterministic 6-char hex digest of all valid routes quantized to 10s buckets (0 bytes exchanged when identical!)
@@ -225,8 +354,214 @@ function Gossip:SendChannelSafe(plainPayload, channel, target)
     if channel == "GUILD" and (not IsInGuild or not IsInGuild()) then return false end
     local wire = VF.Codec.CompressPayload(plainPayload)
     if #wire > MAX_FRAME_BYTES then return false end
+    if channel == "WHISPER" and type(target) == "string" and target ~= "" then
+        local shortLow = string.lower(VF:ShortName(target) or target)
+        recentWhispered[shortLow] = GetTime()
+    end
     local ok = pcall(C_ChatInfo.SendAddonMessage, PREFIX, wire, channel, target)
     return ok
+end
+
+-- ============================================================================
+-- 1-Packet Bundled Sightings Reply & Voyager Peer Book (Anti-Ping-Pong)
+-- ============================================================================
+local function SendBNetWire(bnetGameAccountID, wire)
+    if not bnetGameAccountID or type(wire) ~= "string" or #wire == 0 or #wire > MAX_FRAME_BYTES then return false end
+    local bnSend = (C_BattleNet and C_BattleNet.SendGameData) or rawget(_G, "BNSendGameData")
+    if type(bnSend) ~= "function" then return false end
+    local ok = pcall(bnSend, bnetGameAccountID, PREFIX, wire)
+    return ok
+end
+
+local function SendSightingsBundle(channel, target, reqMask, bnetGameAccountID)
+    if VF.db and VF.db.settings and VF.db.settings.enableP2PSync == false then return false end
+    local nowServer = GetServerTime()
+    local sightings = VF.Database and VF.Database:GetSightingsTable() or {}
+    local entries = {}
+    for rId, s in pairs(sightings) do
+        local wanted = (not reqMask) or IsBitSet(reqMask, routeToBit[rId])
+        if wanted and s and s.verified and s.seenAt and s.epochMs then
+            local age = nowServer - s.seenAt
+            if age >= 0 and age <= FRESH_AGE_SEC then
+                entries[#entries + 1] = {
+                    rId = rId,
+                    epSec = math.floor(s.epochMs / 1000 + 0.5),
+                    age = age,
+                    oHash4 = s.oHash4 or "0000",
+                }
+            end
+        end
+    end
+    if #entries == 0 then return false end
+    table.sort(entries, function(a, b) return a.age < b.age end)
+
+    local rsPart = (channel == "BNET" or channel == "WHISPER" or channel == "PARTY" or channel == "RAID" or channel == "INSTANCE_CHAT")
+        and ("|rs=" .. tostring(VF:GetRulesetKey())) or ""
+    local header = string.format("S|v=%s|ttl=0%s|d=", VF.version, rsPart)
+    local batch, sentAny = {}, false
+
+    local function FlushBatch()
+        if #batch == 0 then return end
+        local payload = header .. table.concat(batch, ",")
+        if channel == "BNET" then
+            local wire = VF.Codec.CompressPayload(payload)
+            if SendBNetWire(bnetGameAccountID, wire) then sentAny = true end
+        else
+            if Gossip:SendChannelSafe(payload, channel, target) then sentAny = true end
+        end
+        batch = {}
+    end
+
+    for i = 1, #entries do
+        local e = entries[i]
+        local token = string.format("%s:%d:%d:%s", routeToShort[e.rId] or e.rId, e.epSec, e.age, e.oHash4)
+        batch[#batch + 1] = token
+        local wire = VF.Codec.CompressPayload(header .. table.concat(batch, ","))
+        if #wire > MAX_FRAME_BYTES and #batch > 1 then
+            batch[#batch] = nil
+            FlushBatch()
+            batch[#batch + 1] = token
+        end
+    end
+    FlushBatch()
+    return sentAny
+end
+
+local function RecordPeer(sender)
+    if not VF.Database or not VF.Database.GetPeerBook then return end
+    if type(sender) ~= "string" or sender == "" or string.sub(sender, 1, 5) == "bnet:" then return end
+    if not IsSameRealmSender(sender) then return end
+    local short = VF:ShortName(sender)
+    if not short or short == "" then return end
+    local myShort = VF:ShortName(VF:GetPlayerFullName())
+    if myShort and string.lower(short) == string.lower(myShort) then return end
+
+    local book = VF.Database:GetPeerBook()
+    book[short] = GetServerTime()
+
+    local count = 0
+    local oldestName, oldestTs = nil, math.huge
+    for name, ts in pairs(book) do
+        count = count + 1
+        if (ts or 0) < oldestTs then
+            oldestTs = ts or 0
+            oldestName = name
+        end
+    end
+    if count > PEER_BOOK_MAX and oldestName then
+        book[oldestName] = nil
+    end
+end
+
+local function AddCandidate(name, pri)
+    if not IsDiscoveryEnabled() then return end
+    if not name or type(name) ~= "string" or name == "" then return end
+    if not IsSameRealmSender(name) then return end
+    local short = VF:ShortName(name)
+    if not short or short == "" or #short > 48 then return end
+    local shortLow = string.lower(short)
+    local myShort = VF:ShortName(VF:GetPlayerFullName())
+    if myShort and shortLow == string.lower(myShort) then return end
+
+    local book = VF.Database and VF.Database.GetPeerBook and VF.Database:GetPeerBook()
+    if book and book[short] then return end
+    local probed = VF.Database and VF.Database.GetProbedPeers and VF.Database:GetProbedPeers()
+    if probed and probed[shortLow] and (GetServerTime() - probed[shortLow]) < PROBED_TTL then return end
+
+    local now = GetTime()
+    local existing = candidates[short]
+    if existing then
+        if (pri or 0) > existing.pri then existing.pri = pri or 0 end
+        existing.at = now
+        return
+    end
+    if candidateCount >= MAX_CANDIDATES then
+        local worstName, worstPri, worstAt = nil, 99, math.huge
+        for n, c in pairs(candidates) do
+            if c.pri < worstPri or (c.pri == worstPri and c.at < worstAt) then
+                worstName, worstPri, worstAt = n, c.pri, c.at
+            end
+        end
+        if worstName then
+            candidates[worstName] = nil
+            candidateCount = candidateCount - 1
+        end
+    end
+    candidates[short] = { pri = pri or 0, at = now }
+    candidateCount = candidateCount + 1
+end
+
+local function AddUnitCandidate(unit, pri)
+    if not IsDiscoveryEnabled() then return end
+    if not (UnitExists and UnitIsPlayer and UnitIsFriend and UnitName) then return end
+    local okE, exists = pcall(UnitExists, unit)
+    if not okE or IsSecret(exists) or not exists then return end
+    local okP, isPl = pcall(UnitIsPlayer, unit)
+    if not okP or IsSecret(isPl) or not isPl then return end
+    local okF, isFr = pcall(UnitIsFriend, "player", unit)
+    if not okF or IsSecret(isFr) or not isFr then return end
+    local okN, name, realm = pcall(UnitName, unit)
+    if not okN or IsSecret(name) or type(name) ~= "string" or name == "" then return end
+    if not IsSecret(realm) and type(realm) == "string" and realm ~= "" then
+        local mine = GetNormalizedRealmName and GetNormalizedRealmName()
+        if mine and realm ~= mine then return end
+    end
+    AddCandidate(name, pri)
+end
+
+local function SendPeerBook(target)
+    if not IsDiscoveryEnabled() then return false end
+    if not VF.Database or not VF.Database.GetPeerBook then return false end
+    if type(target) ~= "string" or target == "" or not IsSameRealmSender(target) then return false end
+    local tShort = VF:ShortName(target)
+    if not tShort then return false end
+    local tLow = string.lower(tShort)
+    local now = GetTime()
+    if lastBookSentAt[tLow] and (now - lastBookSentAt[tLow]) < BOOK_SEND_COOLDOWN then
+        return false
+    end
+
+    local nowServer = GetServerTime()
+    local myShort = VF:ShortName(VF:GetPlayerFullName())
+    local myLow = myShort and string.lower(myShort) or ""
+    local book = VF.Database:GetPeerBook()
+    local list = {}
+    for name, ts in pairs(book) do
+        local nLow = string.lower(name)
+        if nLow ~= tLow and nLow ~= myLow and type(ts) == "number" and (nowServer - ts) <= BOOK_RECENT_TTL then
+            list[#list + 1] = { name = name, ts = ts }
+        end
+    end
+    if #list == 0 then return false end
+    table.sort(list, function(a, b) return a.ts > b.ts end)
+
+    local names = {}
+    for i = 1, math.min(BOOK_SEND_MAX, #list) do
+        names[#names + 1] = list[i].name
+        local wire = VF.Codec.CompressPayload("B|n=" .. table.concat(names, ","))
+        if #wire > MAX_FRAME_BYTES then
+            names[#names] = nil
+            break
+        end
+    end
+    if #names == 0 then return false end
+    if Gossip:SendChannelSafe("B|n=" .. table.concat(names, ","), "WHISPER", target) then
+        lastBookSentAt[tLow] = now
+        return true
+    end
+    return false
+end
+
+local function HandlePeerBookInbound(plain)
+    if not IsDiscoveryEnabled() then return end
+    local nStr = string.match(plain, "n=([^|]+)")
+    if not nStr then return end
+    local added = 0
+    for nm in string.gmatch(nStr, "([^,]+)") do
+        if added >= 20 then break end
+        AddCandidate(nm, 2)
+        added = added + 1
+    end
 end
 
 -- ============================================================================
@@ -528,7 +863,7 @@ function Gossip:OnLocalCalibration(routeId, epochMs, seenAt)
             ch = "PARTY"
         end
         local code = routeToShort[routeId] or routeId
-        self:SendChannelSafe(string.format("S|v=%s|ttl=0|d=%s:%d:0:%s", VF.version, code, epSec, myHash), ch)
+        self:SendChannelSafe(string.format("S|v=%s|ttl=0|rs=%s|d=%s:%d:0:%s", VF.version, tostring(VF:GetRulesetKey()), code, epSec, myHash), ch)
     end
     self:BroadcastToBNetFriends(routeId, epSec, seenAt, myHash)
 end
@@ -580,6 +915,32 @@ end
 -- ============================================================================
 -- Pull-on-Need (REQ) & Storm-Free k=1 Guild Replies
 -- ============================================================================
+function Gossip:RequestFromBNetFriends()
+    if VF.db and VF.db.settings and VF.db.settings.enableP2PSync == false then return 0 end
+    local now = GetTime()
+    if (now - lastBNetReqAt) < 900 then return 0 end
+    local mask = BuildMissingMask()
+    if mask == 0 then return 0 end
+    if not (C_BattleNet and C_BattleNet.GetFriendAccountInfo and BNGetNumFriends) then return 0 end
+    local reqPayload = string.format("R|v=%s|rs=%s|m=%x|h=%s", VF.version, tostring(VF:GetRulesetKey()), mask, ComputeTableHash())
+    local wire = VF.Codec.CompressPayload(reqPayload)
+    if #wire > MAX_FRAME_BYTES then return 0 end
+    local n = BNGetNumFriends() or 0
+    local sent = 0
+    for i = 1, n do
+        local acc = C_BattleNet.GetFriendAccountInfo(i)
+        local game = acc and acc.gameAccountInfo
+        if game and game.isOnline and game.gameAccountID and game.clientProgram == "WoW" then
+            if SendBNetWire(game.gameAccountID, wire) then
+                sent = sent + 1
+                if sent >= 8 then break end
+            end
+        end
+    end
+    if sent > 0 then lastBNetReqAt = now end
+    return sent
+end
+
 function Gossip:MaybeRequestStale()
     if VF.db and VF.db.settings and VF.db.settings.enableP2PSync == false then return end
     local now = GetTime()
@@ -589,6 +950,8 @@ function Gossip:MaybeRequestStale()
     local mask = BuildMissingMask()
     if mask == 0 then return end -- All routes are fresh (< 45m), 0 bytes needed!
 
+    self:RequestFromBNetFriends()
+
     local reqPayload = string.format("R|v=%s|m=%x|h=%s", VF.version, mask, ComputeTableHash())
     if IsInGuild and IsInGuild() then
         self:SendChannelSafe(reqPayload, "GUILD")
@@ -597,6 +960,75 @@ function Gossip:MaybeRequestStale()
         if self:SendYellSafe(reqPayload, false, false) then
             lastYellReqAt = now
         end
+    end
+end
+
+local function WhisperDiscoveryTick()
+    if not IsDiscoveryEnabled() or sunsetMuted then return end
+    if InCombatLockdown and InCombatLockdown() then return end
+    if IsPlayerInInstanceSafe() then return end
+
+    local mask = BuildMissingMask()
+    if mask == 0 then return end -- Every route is fresh (< 45m)
+
+    local now = GetTime()
+    local freshCount = CountFreshRoutes()
+    local reqPayload = string.format("R|v=%s|rs=%s|m=%x|h=%s", VF.version, tostring(VF:GetRulesetKey()), mask, ComputeTableHash())
+
+    -- Tier A: Known Voyager contacts (1 every 10s, each contact at most once per 20m)
+    if (now - lastSuccessfulSyncAt) >= CONTACT_SATISFIED_COOLDOWN and (now - lastContactTickAt) >= WHISPER_CONTACT_INTERVAL then
+        local book = VF.Database and VF.Database.GetPeerBook and VF.Database:GetPeerBook() or {}
+        local bestName, bestTs = nil, -1
+        for name, ts in pairs(book) do
+            local low = string.lower(name)
+            if (not lastOutboundReqAt[low] or (now - lastOutboundReqAt[low]) >= WHISPER_CONTACT_COOLDOWN) and (ts or 0) > bestTs then
+                bestName = name
+                bestTs = ts or 0
+            end
+        end
+        if bestName then
+            lastContactTickAt = now
+            local low = string.lower(bestName)
+            lastOutboundReqAt[low] = now
+            if Gossip:SendChannelSafe(reqPayload, "WHISPER", bestName) then
+                whisperTx = whisperTx + 1
+            end
+            return
+        end
+    end
+
+    -- Tier B: Stranger candidates ONLY when sparse (< 5 fresh routes) & not recently satisfied (30m)
+    CheckDayRollover()
+    if freshCount >= 5 then return end
+    if (now - lastSuccessfulSyncAt) < STRANGER_SATISFIED_COOLDOWN then return end
+    if (now - lastProbeTickAt) < WHISPER_PROBE_INTERVAL then return end
+    if probedToday >= WHISPER_PROBE_DAY_CAP then return end
+
+    local probed = VF.Database and VF.Database.GetProbedPeers and VF.Database:GetProbedPeers() or {}
+    local nowServer = GetServerTime()
+    local bestCand, bestPri, bestAt = nil, -1, -1
+    for name, c in pairs(candidates) do
+        local low = string.lower(name)
+        if probed[low] and (nowServer - probed[low]) < PROBED_TTL then
+            candidates[name] = nil
+            candidateCount = math.max(0, candidateCount - 1)
+        elseif not lastOutboundReqAt[low] or (now - lastOutboundReqAt[low]) >= WHISPER_REQ_COOLDOWN then
+            if c.pri > bestPri or (c.pri == bestPri and c.at > bestAt) then
+                bestCand, bestPri, bestAt = name, c.pri, c.at
+            end
+        end
+    end
+    if not bestCand then return end
+
+    candidates[bestCand] = nil
+    candidateCount = math.max(0, candidateCount - 1)
+    local low = string.lower(bestCand)
+    probed[low] = nowServer
+    lastOutboundReqAt[low] = now
+    lastProbeTickAt = now
+    probedToday = probedToday + 1
+    if Gossip:SendChannelSafe(reqPayload, "WHISPER", bestCand) then
+        whisperTx = whisperTx + 1
     end
 end
 
@@ -624,9 +1056,31 @@ local function HandleInbound(wire, channel, sender)
 
     local pType = string.sub(plain, 1, 1)
     local peerVer = CheckPeerVersion(plain, channel)
+
+    -- Central ruleset & same-realm isolation (strict on BNET, backwards-compatible on WHISPER/group)
+    local pktRs = string.match(plain, "|rs=([^|]+)")
+    if channel == "BNET" then
+        if not pktRs or pktRs ~= VF:GetRulesetKey() then return end
+    elseif channel == "WHISPER" or channel == "PARTY" or channel == "RAID" or channel == "INSTANCE_CHAT" then
+        if pktRs then
+            if pktRs ~= VF:GetRulesetKey() then return end
+        elseif not IsSameRealmSender(sender) then
+            return
+        end
+    end
+
+    if channel ~= "BNET" then
+        RecordPeer(sender)
+    end
     if pType == "V" then return end
+    if pType == "B" then
+        if channel == "WHISPER" then
+            HandlePeerBookInbound(plain)
+        end
+        return -- Strictly 1-RTT: NEVER reply to a peer book!
+    end
     if pType == "R" then
-        -- Incoming REQ: check Major Version Sunset, then tHash (0 bytes if identical!), then missingBitmask
+        -- Incoming REQ: check Major Version Sunset, then reply cooldown, then tHash (0 bytes if identical!)
         local ver = string.match(plain, "v=(%d+)%.")
         if ver and tonumber(ver) >= 2 then
             sunsetPeers[sKey] = true
@@ -636,12 +1090,43 @@ local function HandleInbound(wire, channel, sender)
         if channel == "GUILD" and peerVer then
             MaybeReplyVersionGuild(peerVer)
         end
+
+        -- Per-sender reply cooldown for direct WHISPER / BNET / group replies (blocks any ping-pong loop!)
+        if channel == "WHISPER" or channel == "BNET" then
+            if lastInboundReplyAt[sKey] and (now - lastInboundReplyAt[sKey]) < WHISPER_REPLY_COOLDOWN then
+                return
+            end
+            lastInboundReplyAt[sKey] = now
+        end
+
         local peerHash = string.match(plain, "h=([0-9a-fA-F]+)")
-        if peerHash and peerHash ~= "000000" and peerHash == ComputeTableHash() then
-            return -- Identical timetable digest -> 0 bytes exchanged!
+        local sameHash = (peerHash and peerHash ~= "000000" and peerHash == ComputeTableHash())
+        if sameHash then
+            if channel == "WHISPER" then
+                SendPeerBook(sender)
+            end
+            return -- Identical timetable digest -> 0 bytes of route data exchanged!
         end
         local maskHex = string.match(plain, "m=([0-9a-fA-F]+)")
         local reqMask = maskHex and tonumber(maskHex, 16) or nil
+
+        if channel == "WHISPER" then
+            SendSightingsBundle("WHISPER", sender, reqMask)
+            SendPeerBook(sender)
+            return
+        elseif channel == "BNET" then
+            local bnetId = tonumber(string.match(sKey, "^bnet:(%d+)$"))
+            if bnetId then
+                SendSightingsBundle("BNET", nil, reqMask, bnetId)
+            end
+            return
+        elseif channel == "PARTY" or channel == "RAID" or channel == "INSTANCE_CHAT" then
+            local jitter = 0.4 + math.random() * 1.2
+            C_Timer.After(jitter, function()
+                SendSightingsBundle(channel, nil, reqMask)
+            end)
+            return
+        end
 
         local nowServer = GetServerTime()
         local sightings = VF.Database and VF.Database:GetSightingsTable() or {}
@@ -665,12 +1150,6 @@ local function HandleInbound(wire, channel, sender)
 
     if pType ~= "S" then return end
 
-    -- Strict ruleset isolation on Battle.net cross-realm/cross-game messages
-    if channel == "BNET" then
-        local pktRs = string.match(plain, "rs=([^|]+)")
-        if not pktRs or pktRs ~= VF:GetRulesetKey() then return end
-    end
-
     local ttl = tonumber(string.match(plain, "ttl=(%d+)")) or 0
     ttl = math.max(0, math.min(3, ttl))
     local gx = tonumber(string.match(plain, "x=([%-%d]+)"))
@@ -679,6 +1158,7 @@ local function HandleInbound(wire, channel, sender)
     if not dataStr then return end
 
     local sourceTier = (channel == "GUILD" or channel == "BNET") and 2 or 3
+    local anyUseful = false
 
     for entry in string.gmatch(dataStr, "([^,]+)") do
         local code, epStr, ageStr, oHash4 = string.match(entry, "^([^:]+):(%d+):(%d+):([^:]+)$")
@@ -697,6 +1177,9 @@ local function HandleInbound(wire, channel, sender)
             end
 
             local res = Gossip:EvaluateSighting(rId, epSec, ageSec, oHash4, sKey, sourceTier)
+            if res == "ACCEPTED_VERIFIED" or res == "ALREADY_KNOWN" then
+                anyUseful = true
+            end
             if res == "ACCEPTED_VERIFIED" then
                 local stored = VF.Database:GetSighting(rId)
                 local st = (stored and stored.seenAt) or (GetServerTime() - ageSec)
@@ -704,11 +1187,20 @@ local function HandleInbound(wire, channel, sender)
                 if channel == "YELL" and ttl > 0 then
                     Gossip:QueueYellDelta(rId, epSec, st, hashes, ttl - 1, gx, gy, false, false)
                     Gossip:QueueGuildDelta(rId, epSec, st, hashes)
-                elseif channel == "GUILD" or channel == "BNET" or channel == "PARTY" or channel == "RAID" or channel == "INSTANCE_CHAT" then
-                    Gossip:QueueYellDelta(rId, epSec, st, hashes, 2, nil, nil, false, false)
+                elseif channel == "GUILD" or channel == "BNET" or channel == "PARTY" or channel == "RAID" or channel == "INSTANCE_CHAT" or channel == "WHISPER" then
+                    Gossip:QueueGuildDelta(rId, epSec, st, hashes)
+                    if channel ~= "WHISPER" then
+                        Gossip:QueueYellDelta(rId, epSec, st, hashes, 2, nil, nil, false, false)
+                    end
                 end
             end
         end
+    end
+
+    -- Strictly 1-RTT: NEVER whisper back in reply to S!
+    if channel == "WHISPER" and anyUseful then
+        whisperRx = whisperRx + 1
+        lastSuccessfulSyncAt = GetTime()
     end
 end
 
@@ -722,13 +1214,7 @@ local DOCKWATCH_PREFIX = "DockWatch2"
 -- GUILD / PARTY / RAID Polestar sightings into Voyager's verified timetable
 -- and relays them into Voyager's own VYF1 mesh.
 -- ============================================================================
-local function IsSameRealmSender(sender)
-    if type(sender) ~= "string" or sender == "" then return false end
-    local realm = string.match(sender, "%-(.+)$")
-    if not realm then return true end
-    local mine = GetNormalizedRealmName and GetNormalizedRealmName()
-    return mine ~= nil and realm == mine
-end
+-- (IsSameRealmSender moved earlier for shared use by peer discovery)
 
 local function HandlePolestarInbound(message, channel, sender)
     if VF.db and VF.db.settings and VF.db.settings.enableExternalHarvest == false then return end
@@ -992,11 +1478,41 @@ local function HandleDockWatchInbound(text, channel, sender)
 end
 
 function Gossip:GetStats()
+    local peerBookCount = 0
+    if VF.Database and VF.Database.GetPeerBook then
+        for _ in pairs(VF.Database:GetPeerBook()) do
+            peerBookCount = peerBookCount + 1
+        end
+    end
     return {
-        yellsLastHour = #yellTimestamps,
-        yellHourlyMax = YELL_HOURLY_MAX,
-        rxCount       = rxCount,
-        sunsetMuted   = sunsetMuted,
+        yellsLastHour  = #yellTimestamps,
+        yellHourlyMax  = YELL_HOURLY_MAX,
+        rxCount        = rxCount,
+        sunsetMuted    = sunsetMuted,
+        peerBookCount  = peerBookCount,
+        candidateCount = candidateCount,
+        whisperTx      = whisperTx,
+        whisperRx      = whisperRx,
+        probedToday    = probedToday,
+    }
+end
+
+function Gossip:GetPeerDebugInfo()
+    local recent = {}
+    if VF.Database and VF.Database.GetPeerBook then
+        for name, ts in pairs(VF.Database:GetPeerBook()) do
+            recent[#recent + 1] = { name = name, ts = ts }
+        end
+        table.sort(recent, function(a, b) return (a.ts or 0) > (b.ts or 0) end)
+    end
+    return {
+        peerBookCount  = #recent,
+        candidateCount = candidateCount,
+        probedToday    = probedToday,
+        freshRoutes    = CountFreshRoutes(),
+        whisperTx      = whisperTx,
+        whisperRx      = whisperRx,
+        recentPeers    = recent,
     }
 end
 
@@ -1110,6 +1626,7 @@ end
 
 VF:RegisterGameEvent("PLAYER_LOGIN", function()
     BuildRouteCodes()
+    RegisterNotFoundFilter()
     if C_ChatInfo and C_ChatInfo.RegisterAddonMessagePrefix then
         C_ChatInfo.RegisterAddonMessagePrefix(PREFIX)
         C_ChatInfo.RegisterAddonMessagePrefix(POLESTAR_PREFIX)
@@ -1125,6 +1642,73 @@ VF:RegisterGameEvent("PLAYER_LOGIN", function()
     C_Timer.After(12, function()
         Gossip:MaybeRequestStale()
     end)
+    if not discoveryTicker and C_Timer and C_Timer.NewTicker then
+        C_Timer.After(20, function()
+            if not discoveryTicker then
+                discoveryTicker = C_Timer.NewTicker(10, WhisperDiscoveryTick)
+            end
+        end)
+    end
+end)
+
+VF:RegisterGameEvent("GROUP_ROSTER_UPDATE", function()
+    if VF.db and VF.db.settings and VF.db.settings.enableP2PSync == false then return end
+    if not (IsInGroup and IsInGroup()) then return end
+    local now = GetTime()
+    if (now - lastGroupReqAt) < 600 then return end
+    local mask = BuildMissingMask()
+    if mask == 0 then return end
+    lastGroupReqAt = now
+    local ch
+    local instCat = rawget(_G, "LE_PARTY_CATEGORY_INSTANCE")
+    if instCat and IsInGroup(instCat) then
+        ch = "INSTANCE_CHAT"
+    elseif IsInRaid and IsInRaid() then
+        ch = "RAID"
+    else
+        ch = "PARTY"
+    end
+    Gossip:SendChannelSafe(string.format("R|v=%s|rs=%s|m=%x|h=%s", VF.version, tostring(VF:GetRulesetKey()), mask, ComputeTableHash()), ch)
+end)
+
+VF:RegisterGameEvent("ZONE_CHANGED_NEW_AREA", function()
+    if VF.db and VF.db.settings and VF.db.settings.enableP2PSync == false then return end
+    if IsInGuild and IsInGuild() then return end
+    if CountFreshRoutes() >= 4 then return end
+    local mapID = C_Map and C_Map.GetBestMapForUnit and C_Map.GetBestMapForUnit("player")
+    if not mapID or not HUB_MAPS[mapID] then return end
+    local now = GetTime()
+    if lastHubYellAt[mapID] and (now - lastHubYellAt[mapID]) < 600 then return end
+    local mask = BuildMissingMask()
+    if mask == 0 then return end
+    if Gossip:SendYellSafe(string.format("R|v=%s|m=%x|h=%s", VF.version, mask, ComputeTableHash()), false, false) then
+        lastHubYellAt[mapID] = now
+    end
+end)
+
+VF:RegisterGameEvent("CHAT_MSG_CHANNEL", function(_, sender)
+    if IsSecret(sender) then return end
+    AddCandidate(sender, 0)
+end)
+VF:RegisterGameEvent("CHAT_MSG_SAY", function(_, sender)
+    if IsSecret(sender) then return end
+    AddCandidate(sender, 0)
+end)
+VF:RegisterGameEvent("CHAT_MSG_YELL", function(_, sender)
+    if IsSecret(sender) then return end
+    AddCandidate(sender, 0)
+end)
+VF:RegisterGameEvent("UPDATE_MOUSEOVER_UNIT", function()
+    AddUnitCandidate("mouseover", 1)
+end)
+VF:RegisterGameEvent("PLAYER_TARGET_CHANGED", function()
+    AddUnitCandidate("target", 1)
+end)
+VF:RegisterGameEvent("NAME_PLATE_UNIT_ADDED", function(unit)
+    if type(unit) == "string" then AddUnitCandidate(unit, 0) end
+end)
+VF:RegisterGameEvent("TRADE_SHOW", function()
+    AddUnitCandidate("NPC", 2)
 end)
 
 VF:RegisterGameEvent("CHAT_MSG_ADDON", function(prefix, message, channel, sender)

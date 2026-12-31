@@ -1,5 +1,10 @@
-### Voyager: Forever — Unreleased
+### Voyager: Forever — v1.0.6
 
+- **New — Anti-Ping-Pong Solo Whisper Peer Discovery & 1-Packet Multi-Channel Sync (`Core\GossipEngine.lua`, `Core\Database.lua`, `Core\Init.lua`, `UI\TimetableCard.lua`):**
+  - Added bundled 1-packet `S` replies for `WHISPER`, `BNET`, and `PARTY`/`RAID`/`INSTANCE_CHAT` `REQ` messages (plus online `BNET` login `REQ`, `GROUP_ROSTER_UPDATE` `REQ`, and unguilded hub-zone `YELL` `REQ`).
+  - Added faction+ruleset-scoped Voyager `peerBook` (`200` cap / `21d` TTL) and `probedPeers` (`3000` cap / `30d` TTL) with strict 1-RTT anti-ping-pong protections (`S` and `B` never trigger whisper replies, `2m` inbound reply cooldown, `10m` outbound REQ cooldown, `20m` contact cooldown, `6h` peer-book cooldown, `30m` pause on stranger probing after a reply or when `>= 5` routes are fresh), plus a secret-safe localized `CHAT_MSG_SYSTEM` filter for offline probes.
+  - Added central ruleset (`|rs=`) and same-realm isolation across `BNET`, `WHISPER`, `PARTY`, `RAID`, and `INSTANCE_CHAT` (backwards-compatible with `v1.0.5` peers via same-realm fallback).
+  - Added the **Solo Whisper Discovery** toggle (`enableWhisperDiscovery`) in Settings → Sync, new `/vf peers` diagnostic command, and extended `/vf status` output (`Peers`, `Whispers TX/RX`).
 - **New — Appearance & Theme System (`Core\Theme.lua`, `Core\Database.lua`, `UI\TimetableCard.lua`, `UI\TransitTimerBar.lua`, `Modules\ElvUISkin.lua`):**
   - Added selectable **Frame Styles** (`Modern Flat` and `Blizzard Classic`) and **8 Color Themes** (`Voyager Classic`, `Class Color (Auto)`, `Alliance Royal`, `Horde Crimson`, `Midnight Obsidian`, `Emerald Grove`, `Tavern Parchment`, and `Custom` via the native `ColorPickerFrame`).
   - Wired live **Accent** tracking across tabs, hover highlights, scrollbar thumb, dropdown arrows/borders/highlights, slider thumb, section titles, divider lines, `FavHUD` accent strip, and `TimerBar` riding/waiting colors, with `Reset Theme` and automatic `ElvUISkin` yielding when a custom style/preset is selected.
@@ -11,8 +16,10 @@
 - **New — Once-per-Session P2P New Version Detection (`Core\GossipEngine.lua`):**
   - Piggybacks `|v=<version>` onto outbound `VYF1` `S` packets (alongside existing `R` packets) with strict SemVer validation (`maj: 1–9`, `min: 0–99`, `pat: 0–999`), zero extra `YELL` traffic, and full backwards compatibility with `v1.0.0–v1.0.5`.
   - Prints a localized chat notification once per session when a newer version is observed, adds a throttled `k=1` suppressed `GUILD` `V` reply for older peers, and exposes `Gossip:GetHighestSeenVersion()`.
+- **Bug Fix — OpenMap Tooltip Secret String Guard (`Modules\OpenMapBridge.lua`):**
+  - Guarded `GameTooltipTextLeft1/2` and duplicate-check tooltip line reads with `issecretvalue` + `type(...) == "string"` checks so hovering action-bar spells or protected tooltips while the World Map is open never triggers an `attempt to perform string conversion on a secret string value` error in WoW: Forever (`16001`).
 - **Localization:**
-  - Updated all **11 supported languages** (`enUS`, `huHU`, `deDE`, `frFR`, `esES`, `itIT`, `ptBR`, `ruRU`, `koKR`, `zhCN`, `zhTW`) at exact `188/188` key parity (19 new theme & version-check keys).
+  - Updated all **11 supported languages** (`enUS`, `huHU`, `deDE`, `frFR`, `esES`, `itIT`, `ptBR`, `ruRU`, `koKR`, `zhCN`, `zhTW`) at exact `191/191` key parity (22 new keys for themes, version detection, and Solo Whisper Discovery).
 
 ---
 

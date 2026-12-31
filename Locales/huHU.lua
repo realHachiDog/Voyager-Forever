@@ -190,4 +190,7 @@ VF.Locales["huHU"] = {
     THEME_SWATCH_BAR         = "Időmérő sáv",
     THEME_RESET_BTN          = "Téma visszaáll.",
     NEW_VERSION_NOTIFY       = "Újabb verzió érhető el: |cff38D975v%s|r (jelenlegi: v%s). Kérjük, frissíts!",
+    SET_WHISPER_SYNC         = "Solo whisper felfedezés",
+    SET_WHISPER_SYNC_TIP     = "Hiányzó járatoknál láthatatlan addon-whisperekkel keres más Voyager játékosokat. Friss menetrendnél azonnal leáll, az offline hibaüzeneteket szűri.",
+    SET_SYNC_CONFIRM_WHISPER = "A solo whisper felfedezés kikapcsolásával nem keresi meg a távolabbi Voyager játékosokat. Guild nélkül vagy ritkán járt zónában tovább maradhat üres a menetrend.\n\nBiztosan kikapcsolod?",
 }
